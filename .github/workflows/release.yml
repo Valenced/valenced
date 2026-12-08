@@ -217,9 +217,15 @@ jobs:
             echo "::error::Release $VERSION_NAME already exists."
             exit 1
           fi
+          discord_version=$(sed -n 's/.*"com\.discord"("\(.*\)").*/\1/p' android/patches/apps/discord/patch/src/main/kotlin/app/valenced/patches/discord/Discord.kt)
+          if [ -z "$discord_version" ]; then
+            echo "::error::Could not read the supported Discord version from Discord.kt."
+            exit 1
+          fi
           gh release create "$VERSION_NAME" \
             --target "$(git rev-parse HEAD)" \
             --title "$VERSION_NAME" \
+            --notes "Supported Discord version: $discord_version" \
             --generate-notes \
             dist/app-debug.apk dist/app-release.apk dist/valenced.reseam \
             dist/valenced.bundle dist/valenced.js dist/manifest.json
