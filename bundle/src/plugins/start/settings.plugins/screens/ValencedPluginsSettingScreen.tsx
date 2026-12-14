@@ -170,10 +170,24 @@ function BrowseFloatingActionButton({
 const ShieldIcon = getAssetByName('ShieldIcon')!
 const RecoveryBannerTitleVariant = 'text-md/semibold'
 
+/** Newer Discord builds renamed some text styles: fall back to any text-md style, then a fixed height. */
+function recoveryBannerTitleLineHeight(): number {
+    const sheet = Design.TextStyleSheet as unknown as
+        | Record<string, { lineHeight?: number } | undefined>
+        | undefined
+    const style =
+        sheet?.[RecoveryBannerTitleVariant] ??
+        (sheet &&
+            Object.entries(sheet).find(([name]) =>
+                name.startsWith('text-md/'),
+            )?.[1])
+    return style?.lineHeight ?? 20
+}
+
 const useRecoveryBannerStyles = Design.createStyles({
     icon: {
         tintColor: Tokens.default.colors.TEXT_DEFAULT,
-        height: Design.TextStyleSheet[RecoveryBannerTitleVariant].lineHeight,
+        height: recoveryBannerTitleLineHeight(),
         width: undefined,
         aspectRatio: (ShieldIcon.width ?? 1) / (ShieldIcon.height ?? 1),
     },
@@ -221,7 +235,7 @@ const RetryIcon = getAssetByName('RetryIcon')!
 const usePendingReloadBannerStyles = Design.createStyles({
     icon: {
         tintColor: Tokens.default.colors.TEXT_DEFAULT,
-        height: Design.TextStyleSheet[RecoveryBannerTitleVariant].lineHeight,
+        height: recoveryBannerTitleLineHeight(),
         width: undefined,
         aspectRatio: (RetryIcon.width ?? 1) / (RetryIcon.height ?? 1),
     },
@@ -417,9 +431,7 @@ function Screen({ match, onBrowse }: Partial<PluginsPageProps>) {
                 ListHeaderComponent={ListHeader}
                 plugins={plugins}
             />
-            <BrowseFloatingActionButton
-                onBrowse={onBrowse}
-            />
+            <BrowseFloatingActionButton onBrowse={onBrowse} />
         </>
     )
 }

@@ -6,6 +6,7 @@ import {
     withSingleProp,
 } from '@valenced/modules/finders/filters'
 import {
+    React,
     ReactJSXRuntimeModuleId,
     ReactModuleId,
     ReactNativeModuleId,
@@ -49,12 +50,81 @@ export let Design: Design = proxify(
                 .keyAs('valenced.discord.design.Design'),
         )
 
-        if (module) return (Design = module)
+        if (module) return (Design = withLegacyTextVariants(module))
     },
     {
         hint: {},
     },
 )!
+
+/**
+ * Newer Discord versions (357+) renamed text variants: `text-md/semibold` became
+ * `body-md/semibold`, and headings lost their `bold`/`extrabold` weights. Valenced and plugins
+ * use the old names, which there match no style. On those versions, `Text` and `TextStyleSheet`
+ * translate old names to the closest existing style. Versions with the old names are untouched.
+ */
+function withLegacyTextVariants(module: Design): Design {
+    const sheet = module.TextStyleSheet as unknown as
+        | Record<string, unknown>
+        | undefined
+    if (!sheet || typeof sheet !== 'object' || 'text-md/normal' in sheet)
+        return module
+
+    const resolved = new Map<string, string>()
+    const resolve = (variant: unknown) => {
+        if (typeof variant !== 'string' || variant in sheet) return variant
+
+        const known = resolved.get(variant)
+        if (known) return known
+
+        let result = variant
+        const match = /^(text|heading)-([a-z]+)\/([a-z]+)$/.exec(variant)
+        if (match) {
+            const [, kind, size, weight] = match
+            const prefixes =
+                kind === 'text' ? ['body', 'text'] : ['heading', 'body']
+            const weights = [weight, 'semibold', 'medium', 'normal', 'bold']
+            outer: for (const prefix of prefixes)
+                for (const w of weights)
+                    if (`${prefix}-${size}/${w}` in sheet) {
+                        result = `${prefix}-${size}/${w}`
+                        break outer
+                    }
+        }
+        if (result === variant && 'body-md/normal' in sheet)
+            result = 'body-md/normal'
+
+        resolved.set(variant, result)
+        return result
+    }
+
+    const OriginalText = module.Text as any
+    const Text = React.forwardRef((props: any, ref) =>
+        React.createElement(OriginalText, {
+            ...props,
+            ref,
+            variant: resolve(props?.variant),
+        }),
+    )
+    ;(Text as any).displayName = OriginalText?.displayName ?? 'Text'
+
+    const TextStyleSheet = new Proxy(sheet, {
+        get: (target, key) =>
+            typeof key === 'string' && !(key in target)
+                ? target[resolve(key) as string]
+                : (target as any)[key],
+    })
+
+    // Inherits everything else from the module; avoids Proxy invariants on frozen exports
+    const shimmed = Object.create(module)
+    Object.defineProperty(shimmed, 'Text', { value: Text, enumerable: true })
+    Object.defineProperty(shimmed, 'TextStyleSheet', {
+        value: TextStyleSheet,
+        enumerable: true,
+    })
+    nativeLoggingHook('[valenced.design] using legacy text variant names', 1)
+    return shimmed as Design
+}
 
 // design/components/Forms/native/FormSwitch.native.tsx
 export let FormSwitch: DiscordModules.Components.FormSwitch = proxify(() => {
