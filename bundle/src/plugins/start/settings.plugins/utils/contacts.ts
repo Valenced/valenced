@@ -30,12 +30,12 @@ const getStoreModuleId = (name: string) => lookupModule(withStoreName(name))[1]
 export function openUserProfile(userId: string) {
     const [showUserProfileActionSheet] = lookupModule(
         withName<ShowUserProfileActionSheet>('showUserProfileActionSheet').and(
+            // [?, ?, ?, Logger, UserStore, ?, +1, ?, +3, ..., ImportTracker] as of 357017
             withDependencies(
                 ordered([
                     LoggerModuleId,
                     getStoreModuleId('UserStore'),
                     relative(1),
-                    relative(2),
                     relative(3),
                     ImportTrackerModuleId,
                 ]),
