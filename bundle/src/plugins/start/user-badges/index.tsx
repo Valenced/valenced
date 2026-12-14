@@ -196,7 +196,7 @@ function openBadgeDialog(
                         style={[styles.display, bnw && badgeStyles.tinted]}
                     />
                     <Text
-                        variant="heading-lg/bold"
+                        variant="heading-lg/semibold"
                         color="mobile-text-heading-primary"
                     >
                         {label}

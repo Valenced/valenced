@@ -13,7 +13,7 @@ export default function PluginsRequireReloadAlert({
         <AlertModal
             title="Reload Required"
             content={
-                <Text variant="text-md/medium" color="text-default">
+                <Text variant="body-md/medium" color="text-default">
                     The following plugins require a reload to apply changes:
                     {'\n'}
                     {plugins.map((plugin, index) => (
@@ -21,7 +21,7 @@ export default function PluginsRequireReloadAlert({
                             {index ? ', ' : null}
                             <Text
                                 key={plugin.manifest.id}
-                                variant="text-md/bold"
+                                variant="body-md/semibold"
                                 color="text-default"
                             >
                                 {plugin.manifest.name}

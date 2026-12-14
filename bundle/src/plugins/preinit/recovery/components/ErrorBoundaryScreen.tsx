@@ -65,17 +65,17 @@ export default function ErrorBoundaryScreen({
         >
             <View style={additionalStyles.headerContainer}>
                 <Text variant="display-lg">Error!</Text>
-                <Text variant="text-md/normal">
+                <Text variant="body-md/normal">
                     An error was thrown while rendering components. This could
                     be caused by plugins, Valenced or Discord.
                 </Text>
-                <Text variant="text-sm/semibold" color="text-muted">
+                <Text variant="body-sm/semibold" color="text-muted">
                     {Client.Version} ({Client.Build}) • RN {getRNVersion()} •{' '}
                     {FullVersion}
                 </Text>
             </View>
             <LabeledCard label="Error" rawContent={getErrorStack(error)}>
-                <Text variant="text-md/medium">{String(error)}</Text>
+                <Text variant="body-md/medium">{String(error)}</Text>
                 {error instanceof Error && error.stack && (
                     <ScrollView
                         style={additionalStyles.scrollView}
@@ -86,7 +86,7 @@ export default function ErrorBoundaryScreen({
                         ).map(({ at, file, line, column }) => (
                             // biome-ignore lint/correctness/useJsxKeyInIterable: This never gets rerendered
                             <Text
-                                variant="text-sm/bold"
+                                variant="body-sm/semibold"
                                 style={additionalStyles.stackTrace}
                             >
                                 {at}
@@ -112,13 +112,13 @@ export default function ErrorBoundaryScreen({
                         style={styles.flex}
                         rawContent={(error as RenderError).componentStack!}
                     >
-                        <Text selectable variant="text-md/medium">
+                        <Text selectable variant="body-md/medium">
                             {...parseStackTrace(
                                 (error as RenderError).componentStack!.slice(1),
                             ).map(({ at }) => [
                                 '<',
                                 // biome-ignore lint/correctness/useJsxKeyInIterable: This never gets rerendered
-                                <Text variant="text-md/bold">{at}</Text>,
+                                <Text variant="body-md/semibold">{at}</Text>,
                                 '/>\n',
                             ])}
                         </Text>
