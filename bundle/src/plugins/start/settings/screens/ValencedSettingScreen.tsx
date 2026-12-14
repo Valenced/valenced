@@ -36,6 +36,7 @@ export default function ValencedSettingScreen() {
                                         Setting.ReactVersion,
                                         Setting.ReactNativeVersion,
                                         Setting.HermesVersion,
+                                        Setting.Compatibility,
                                     ],
                                 },
                                 {

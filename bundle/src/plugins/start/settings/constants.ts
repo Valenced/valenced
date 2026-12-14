@@ -16,6 +16,7 @@ export const Setting = {
     ReactVersion: 'ReactVersion',
     ReactNativeVersion: 'ReactNativeVersion',
     HermesVersion: 'HermesVersion',
+    Compatibility: 'Compatibility',
     LoaderVersion: 'LoaderVersion',
 } as const
 

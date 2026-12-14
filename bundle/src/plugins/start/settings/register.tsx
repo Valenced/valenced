@@ -3,6 +3,7 @@ import {
     registerSettingsSection,
 } from '@valenced/discord/modules/settings'
 import { Setting } from './constants'
+import CompatibilitySetting from './definitions/CompatibilitySetting'
 import HermesVersionSetting from './definitions/HermesVersionSetting'
 import LoaderVersionSetting from './definitions/LoaderVersionSetting'
 import ReactNativeVersionSetting from './definitions/ReactNativeVersionSetting'
@@ -26,6 +27,7 @@ registerSettingsItems({
     [Setting.ReactVersion]: ReactVersionSetting,
     [Setting.ReactNativeVersion]: ReactNativeVersionSetting,
     [Setting.HermesVersion]: HermesVersionSetting,
+    [Setting.Compatibility]: CompatibilitySetting,
     [Setting.LoaderVersion]: LoaderVersionSetting,
 })
 
