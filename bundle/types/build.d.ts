@@ -9,6 +9,10 @@ declare global {
     const __BUILD_LICENSE_URL__: string
     const __BUILD_COMMIT__: string
     const __BUILD_VERSION__: string
+    /**
+     * Version code of the Discord version the patches target (`com.discord` in Discord.kt).
+     */
+    const __BUILD_SUPPORTED_DISCORD_VERSION_CODE__: number
 
     /**
      * Whether to log promise rejections to the console.

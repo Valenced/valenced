@@ -108,6 +108,9 @@ const prefilteredAllOf = createFilterGenerator(
  * )
  * ```
  */
+;(directAllOf as any).__kind = 'and'
+;(prefilteredAllOf as any).__kind = 'and'
+
 export const allOf = Object.assign(
     compositeHandler(directAllOf, prefilteredAllOf),
     {
@@ -175,6 +178,9 @@ const prefilteredAnyOf = createFilterGenerator(
  * )
  * ```
  */
+;(directAnyOf as any).__kind = 'or'
+;(prefilteredAnyOf as any).__kind = 'or'
+
 export const anyOf = Object.assign(
     compositeHandler<AnyOf>(directAnyOf, prefilteredAnyOf),
     {

@@ -95,6 +95,8 @@ const withDependencies_ = createFilterGenerator<Parameters<WithDependencies>>(
     FilterScopes.Uninitialized | FilterScopes.Initialized,
 ) as WithDependencies
 
+;(withDependencies_ as any).__kind = 'deps'
+
 export const withDependencies = Object.assign(
     (deps: ComparableDependencyMap) => {
         if (__DEV__) DEBUG_validateWithDependenciesFilter(deps)

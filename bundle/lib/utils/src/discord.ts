@@ -2,11 +2,14 @@ import { getAssetByName } from '@valenced/assets'
 import { ImportTrackerModuleId } from '@valenced/discord/common/import-tracker'
 import { TokensModuleId } from '@valenced/discord/common/tokens'
 import { lookupModule } from '@valenced/modules/finders'
+import { isAppStarted } from '@valenced/modules/finders/fallback'
 import {
     createFilterGenerator,
     withDependencies,
+    withProps,
 } from '@valenced/modules/finders/filters'
 import { isModuleExportBad } from '@valenced/modules/metro/utils'
+import { React } from '@valenced/react'
 import { FilterScopes } from '../../modules/src/finders/filters/constants'
 import type { DiscordModules } from '@valenced/discord/types'
 import type { Filter, FilterGenerator } from '@valenced/modules/finders/filters'
@@ -116,6 +119,15 @@ export const withGeneratedIconComponent = createFilterGenerator<
     FilterScopes.Uninitialized | FilterScopes.Initialized,
 ) as WithGeneratedIconComponent
 
+// On Discord versions Valenced wasn't ported to, the fallback lookup matches icons by name only.
+// Icon barrels re-export the same component, so matches are told apart by the component itself.
+;(withGeneratedIconComponent as any).__relax = (names: string[]) => {
+    const [name] = names
+    const filter = withProps(name!)
+    ;(filter as any).__identity = (exports: any) => exports?.[name!]
+    return filter
+}
+
 /**
  * Looks up a generated icon component by its name and asset names.
  *
@@ -137,10 +149,32 @@ export function lookupGeneratedIconComponent<N extends string>(
     }
 
     const [module] = lookupModule(withGeneratedIconComponent(...names))
-
-    return module?.[names[0]] as
+    const Icon = module?.[names[0]] as
         | DiscordModules.Components.BaseIconImage
         | undefined
+    if (Icon || !isAppStarted()) return Icon ?? lazyIconComponent(names)
+    return Icon
+}
+
+/**
+ * Icons looked up while Discord is still starting (at module scope) can miss on Discord versions
+ * Valenced wasn't ported to, because the name-only fallback can't initialize modules yet.
+ * This looks the icon up again the first time it renders, when the fallback can.
+ */
+function lazyIconComponent(names: [string, ...string[]]) {
+    let Icon: DiscordModules.Components.BaseIconImage | null | undefined
+    const LazyIcon = (props: any) => {
+        if (Icon === undefined) {
+            const [module] = lookupModule(withGeneratedIconComponent(...names))
+            const found = module?.[names[0]] as typeof Icon
+            // Only give up for good once the fallback could have initialized modules
+            if (found || isAppStarted()) Icon = found ?? null
+            if (!found) return null
+        }
+        return Icon ? React.createElement(Icon as any, props) : null
+    }
+    LazyIcon.displayName = names[0]
+    return LazyIcon as unknown as DiscordModules.Components.BaseIconImage
 }
 
 function warnUnregisteredAsset(name: string) {

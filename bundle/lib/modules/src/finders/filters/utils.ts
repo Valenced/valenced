@@ -194,6 +194,9 @@ export function createFilterGenerator<A extends any[]>(
         }) as ReturnType<GeneratorType>
 
         filter_.key = keyFor(args)
+        // Used by the fallback lookup (../fallback.ts) to rebuild this filter
+        ;(filter_ as any).__gen = generator
+        ;(filter_ as any).__args = args
         filter_.scopes = isDefaultScopesStatic
             ? defaultScopes
             : defaultScopes(args)

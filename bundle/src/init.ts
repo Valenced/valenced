@@ -2,7 +2,11 @@
 import '@valenced/react/init'
 import '@valenced/json-storage/init'
 
-import { onRunApplication } from '@valenced/react/native'
+import { markAppStarted } from '@valenced/modules/finders/fallback'
+import {
+    onRunApplication,
+    onRunApplicationFinished,
+} from '@valenced/react/native'
 import { onError } from '~index'
 
 const unsub = onRunApplication(() => {
@@ -14,6 +18,12 @@ const unsub = onRunApplication(() => {
     } catch (e) {
         onError(e)
     }
+})
+
+// Fallback lookups may initialize every module only once Discord's startup is done
+const unsubStarted = onRunApplicationFinished(() => {
+    unsubStarted()
+    markAppStarted()
 })
 
 // Run all init plugins

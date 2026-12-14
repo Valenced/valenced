@@ -11,6 +11,7 @@ dotenv.config({
 
 import chalk from 'chalk'
 import { execSync } from 'child_process'
+import { readFileSync } from 'fs'
 import { mkdir, readdir, rm, writeFile } from 'fs/promises'
 import { dirname, parse } from 'path'
 import { rolldown } from 'rolldown'
@@ -61,6 +62,8 @@ export default async function build(dev = Dev, log = true) {
         .toString()
         .trim()
 
+    const SUPPORTED_DISCORD_VERSION_CODE = getSupportedDiscordVersionCode()
+
     const bundle = await rolldown({
         input: 'src/index.ts',
         platform: 'browser',
@@ -87,6 +90,9 @@ export default async function build(dev = Dev, log = true) {
                 __BUILD_LICENSE_URL__: stringEnv('VALENCED_LICENSE_URL'),
                 __BUILD_VERSION__: JSON.stringify(pkg.version),
                 __BUILD_COMMIT__: JSON.stringify(COMMIT),
+                __BUILD_SUPPORTED_DISCORD_VERSION_CODE__: String(
+                    SUPPORTED_DISCORD_VERSION_CODE,
+                ),
                 __DEV__: String(dev),
                 __BUILD_DEFAULT_PLUGIN_REPOSITORY_URL__: stringEnv(
                     'VALENCED_DEFAULT_PLUGIN_REPOSITORY_URL',
@@ -235,4 +241,30 @@ async function generateAssets() {
     }
 
     await Promise.all(promises)
+}
+
+/**
+ * The Discord version code the patches target, from `com.discord` in Discord.kt.
+ * Version codes are `<major><type><minor:2>`, with type 0 = Stable, 1 = Beta, 2 = Alpha.
+ */
+function getSupportedDiscordVersionCode() {
+    const path = fileURLToPath(
+        new URL(
+            '../../android/patches/apps/discord/patch/src/main/kotlin/app/valenced/patches/discord/Discord.kt',
+            import.meta.url,
+        ),
+    )
+    const match =
+        /"com\.discord"\(\s*"(\d+)\.(\d+) - (Stable|Beta|Alpha)"/.exec(
+            readFileSync(path, 'utf-8'),
+        )
+    if (!match)
+        throw new Error(`Supported Discord version not found in ${path}`)
+
+    const [, major, minor, type] = match
+    return (
+        Number(major) * 1000 +
+        ['Stable', 'Beta', 'Alpha'].indexOf(type!) * 100 +
+        Number(minor)
+    )
 }

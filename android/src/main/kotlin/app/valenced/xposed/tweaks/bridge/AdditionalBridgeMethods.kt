@@ -5,6 +5,7 @@ import app.valenced.reloadApp
 import app.valenced.xposed.api.registerNativeMethod
 import app.valenced.xposed.openFileGuarded
 import app.valenced.xposed.tweak
+import app.valenced.xposed.versionCode
 import java.io.File
 
 /**
@@ -16,6 +17,11 @@ val additionalBridgeMethods by tweak {
     }
 
     withAppContext { ctx ->
+        // Used by the bundle's fallback lookup, which only runs on Discord versions Valenced wasn't made for
+        registerNativeMethod("valenced.app.versionCode") {
+            ctx.versionCode()
+        }
+
         registerNativeMethod("valenced.fs.getConstants") {
             mapOf(
                 "data" to ctx.dataDir.absolutePath,

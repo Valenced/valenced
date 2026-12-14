@@ -13,6 +13,7 @@ import {
     FilterResultFlagToHumanReadable,
     runFilter,
 } from './_internal'
+import { fallbackLookup } from './fallback'
 import { FilterScopes } from './filters/constants'
 import type { If, Not } from '@valenced/utils/types'
 import type { MaybeDefaultExportMatched, Metro } from '../types'
@@ -95,6 +96,19 @@ export function lookupModules<
 export function* lookupModules(filter: Filter, options?: LookupModulesOptions) {
     filter = migrateSkipDefaultOption(filter, options)
 
+    let found = false
+    for (const result of lookupModulesStrict(filter, options)) {
+        found = true
+        yield result
+    }
+
+    if (!found) {
+        const fallback = fallbackLookup(filter, options)
+        if (fallback) yield fallback
+    }
+}
+
+function* lookupModulesStrict(filter: Filter, options?: LookupModulesOptions) {
     let notFound = true
     let cached: Set<Metro.ModuleID> | undefined
 
@@ -251,6 +265,13 @@ export function lookupModule<
 export function lookupModule(filter: Filter, options?: LookupModulesOptions) {
     filter = migrateSkipDefaultOption(filter, options)
 
+    const result = lookupModuleStrict(filter, options)
+    if (result !== NotFoundResult) return result
+
+    return fallbackLookup(filter, options) ?? NotFoundResult
+}
+
+function lookupModuleStrict(filter: Filter, options?: LookupModulesOptions) {
     const scopes = filter.scopes
     const includeAll = scopes & FilterScopes.All
     const includeInit = includeAll || scopes & FilterScopes.Initialized
