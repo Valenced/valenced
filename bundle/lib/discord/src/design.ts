@@ -124,7 +124,6 @@ export interface Design {
     Card: DiscordModules.Components.Card
     Checkbox: DiscordModules.Components.Checkbox
     ContextMenu: DiscordModules.Components.ContextMenu
-    ContextMenuItem: DiscordModules.Components.ContextMenuItem
     FloatingActionButton: DiscordModules.Components.FloatingActionButton
     IconButton: DiscordModules.Components.IconButton
     ImageButton: DiscordModules.Components.ImageButton
