@@ -16,7 +16,7 @@ export default function PluginClearDataConfirmationAlert({
             content={
                 <Text color="text-default">
                     All data, including files and settings for{' '}
-                    <Text variant="text-md/semibold" color="text-default">
+                    <Text variant="body-md/semibold" color="text-default">
                         {plugin.manifest.name}
                     </Text>{' '}
                     will be deleted

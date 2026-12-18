@@ -29,7 +29,7 @@ export default function SheetHeader({
             style={[styles.header, right && styles.reverse]}
         >
             <Design.Text
-                variant="redesign/heading-18/semibold"
+                variant="heading-lg/semibold"
                 color="mobile-text-heading-primary"
                 accessibilityRole="header"
                 style={[styles.title, right && styles.titleRight]}

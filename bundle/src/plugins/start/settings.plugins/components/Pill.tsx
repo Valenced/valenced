@@ -38,7 +38,7 @@ export default function Pill({
             {icon != null && <Image source={icon} style={styles_.pillIcon} />}
             <Text
                 color="control-secondary-text-default"
-                variant="text-sm/semibold"
+                variant="body-sm/semibold"
                 lineClamp={1}
                 style={styles_.pillText}
             >

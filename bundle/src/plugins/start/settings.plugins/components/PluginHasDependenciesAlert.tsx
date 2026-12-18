@@ -28,7 +28,7 @@ export default function PluginHasDependenciesAlert({
             content={
                 <Text color="text-default">
                     Plugin{' '}
-                    <Text variant="text-md/semibold" color="text-default">
+                    <Text variant="body-md/semibold" color="text-default">
                         {plugin.manifest.name}
                     </Text>{' '}
                     depends on {dependencies.length} other plugins to function.
