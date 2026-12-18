@@ -15,14 +15,14 @@ import org.lsposed.patch.KeystoreSpec
 import org.lsposed.patch.PatchSpec
 import org.lsposed.patch.util.Logger
 
-val valenced = patch("Valenced") {
-    description("Loads Valenced and its plugins into Discord.")
+val valenced = patch(DiscordPatchStrings.valenced) {
+    description(DiscordPatchStrings.valencedDescription)
     compatibleWith(DISCORD)
 
     val moduleOption = pathOption(
         "module",
-        title = "Valenced Xposed module",
-        description = "The Valenced Xposed module APK to load.",
+        title = DiscordPatchStrings.moduleOptionTitle,
+        description = DiscordPatchStrings.moduleOptionDescription,
         required = true,
     )
 
