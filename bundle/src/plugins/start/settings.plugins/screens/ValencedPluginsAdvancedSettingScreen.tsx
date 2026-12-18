@@ -139,7 +139,7 @@ function UserRepoRow({
             label={
                 <Stack direction="horizontal" spacing={8}>
                     <Text
-                        variant="text-md/medium"
+                        variant="body-md/medium"
                         color="text-strong"
                         style={styles_.labelText}
                     >

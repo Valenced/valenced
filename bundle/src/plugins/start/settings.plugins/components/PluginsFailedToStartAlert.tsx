@@ -16,7 +16,7 @@ export default function PluginsFailedToStartAlert({
         <AlertModal
             title="Plugins failed to start"
             content={
-                <Text variant="text-md/medium" color="text-default">
+                <Text variant="body-md/medium" color="text-default">
                     The following plugins encountered errors while starting:
                     {'\n'}
                     {plugins.map((plugin, index) => (
@@ -24,7 +24,7 @@ export default function PluginsFailedToStartAlert({
                             {index ? ', ' : null}
                             <Text
                                 key={plugin.manifest.id}
-                                variant="text-md/bold"
+                                variant="body-md/semibold"
                                 color="text-default"
                             >
                                 {plugin.manifest.name}

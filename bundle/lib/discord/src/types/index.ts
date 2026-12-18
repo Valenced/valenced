@@ -268,26 +268,18 @@ export namespace DiscordModules {
 
     export namespace Components {
         export namespace Styles {
-            export type TextType = 'heading' | 'text'
+            export type TextType = 'heading' | 'body'
             export type BasicTextSize = 'sm' | 'md' | 'lg'
-            export type BasicTextSizeWithExtraLarges =
-                | BasicTextSize
-                | 'xl'
-                | 'xxl'
-            export type TextSize = BasicTextSizeWithExtraLarges | 'xs' | 'xxs'
-            export type TextWeight = 'normal' | 'medium' | 'semibold' | 'bold'
-            export type TextWeightWithExtraBold = TextWeight | 'extrabold'
-            export type RedesignTextCategory =
-                | 'message-preview'
-                | 'channel-title'
+            export type HeadingTextSize = BasicTextSize | 'xs' | 'xl' | 'xxl'
+            export type BodyTextSize = BasicTextSize | 'xs'
+            export type HeadingTextWeight = 'medium' | 'semibold'
+            export type TextWeight = 'normal' | HeadingTextWeight
 
+            // As of 357017, `text-*` became `body-*`, and headings only come in medium and semibold
             export type TextVariant =
-                | `heading-${BasicTextSizeWithExtraLarges}/${TextWeightWithExtraBold}`
-                | `text-${TextSize}/${TextWeight}`
+                | `heading-${HeadingTextSize}/${HeadingTextWeight}`
+                | `body-${BodyTextSize}/${TextWeight}`
                 | `display-${BasicTextSize}`
-                | `redesign/${RedesignTextCategory}/${TextWeight}`
-                | 'redesign/heading-18/bold'
-                | 'redesign/heading-18/semibold'
                 | 'eyebrow'
 
             export type TextStyleSheet = Record<TextVariant, TextStyle>

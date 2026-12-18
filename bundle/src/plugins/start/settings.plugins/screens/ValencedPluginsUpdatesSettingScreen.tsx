@@ -81,7 +81,7 @@ function UpdateNotes({ notes }: { notes: UpdateNote[] }) {
                 />
             )}
             <Text
-                variant="text-sm/semibold"
+                variant="body-sm/semibold"
                 color={note.warning ? 'text-feedback-warning' : 'text-subtle'}
                 style={styles.flex}
             >
@@ -225,7 +225,7 @@ export default function ValencedPluginsUpdatesSettingScreen() {
 
     return (
         <Page spacing={16}>
-            <Text variant="text-sm/medium" color="text-subtle">
+            <Text variant="body-sm/medium" color="text-subtle">
                 {progress
                     ? `Downloading ${nameOf(progress.id)} v${progress.version}: ${formatBytes(progress.received)} / ${formatBytes(progress.total)} (${progress.index} of ${progress.count})`
                     : updates === null
@@ -328,7 +328,7 @@ function EmptyState({
                         {title}
                     </Text>
                     <Text
-                        variant="text-md/medium"
+                        variant="body-md/medium"
                         textBreakStrategy="balanced"
                         style={styles_.centered}
                     >

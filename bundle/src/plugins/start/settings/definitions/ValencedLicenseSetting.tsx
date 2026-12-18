@@ -62,7 +62,7 @@ function LicenseAlert() {
                     style={{ height: height * 0.75 }}
                 >
                     <Design.Text
-                        variant="text-sm/medium"
+                        variant="body-sm/medium"
                         color="text-muted"
                         selectable
                         style={{ textAlign: 'left' }}
