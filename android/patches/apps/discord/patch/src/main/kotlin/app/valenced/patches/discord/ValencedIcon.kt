@@ -15,8 +15,8 @@ private val LAUNCHER_ICONS = listOf(
 private const val BACKGROUND = "valenced_icon_background"
 private const val FOREGROUND = "valenced_icon_foreground"
 
-val valencedIcon = patch("Valenced icon") {
-    description("Puts Discord's launcher icon on Valenced's cyan.")
+val valencedIcon = patch(DiscordPatchStrings.valencedIcon) {
+    description(DiscordPatchStrings.valencedIconDescription)
     compatibleWith(DISCORD)
 
     execute {
