@@ -1,6 +1,6 @@
 {
   "name": "@valenced/bundle",
-  "version": "1.4.0",
+  "version": "1.4.1",
   "module": "src/index.ts",
   "devDependencies": {
     "@biomejs/biome": "^2.5.14",
