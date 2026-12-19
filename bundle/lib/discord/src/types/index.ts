@@ -697,12 +697,15 @@ export namespace DiscordModules {
 
         export interface SliderProps {
             step: number
+            defaultValue?: number
             value: number
             minimumValue: number
             maximumValue: number
-            onValueChange: (value: number) => void
-            onSlidingStart?: () => void
-            onSlidingComplete?: (value: number) => void
+            formatValue?: (value: number) => string
+            onChange: (value: number) => void
+            onChangeEnd?: (value: number) => void
+            accessibilityHint?: string
+            accessibilityLabel?: string
             startIcon?: ReactNode
             endIcon?: ReactNode
         }
