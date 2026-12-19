@@ -699,8 +699,8 @@ export namespace DiscordModules {
             step: number
             defaultValue?: number
             value: number
-            minimumValue: number
-            maximumValue: number
+            minValue: number
+            maxValue: number
             formatValue?: (value: number) => string
             onChange: (value: number) => void
             onChangeEnd?: (value: number) => void
