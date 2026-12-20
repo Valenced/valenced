@@ -36,6 +36,7 @@ class Main : IXposedHookLoadPackage, IXposedHookZygoteInit {
 
         // Static patches
         fixResources,
+        fixOnDemandResources,
 
         // Persistence
         caches,
