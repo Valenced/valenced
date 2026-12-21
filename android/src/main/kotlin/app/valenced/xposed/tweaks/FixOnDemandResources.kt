@@ -2,14 +2,12 @@ package app.valenced.xposed.tweaks
 
 import android.content.Context
 import android.content.res.AssetManager
-import android.graphics.Typeface
 import app.valenced.xposed.hook
 import app.valenced.xposed.tweak
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
-import org.luckypray.dexkit.wrap.DexMethod
 import java.io.File
 import java.lang.reflect.Modifier
 import java.util.concurrent.ConcurrentHashMap
@@ -96,65 +94,9 @@ val fixOnDemandResources by tweak {
         }
     }
 
-    val resolveReactTypeface = dexFinder.findMethod {
-        matcher {
-            modifiers(Modifier.STATIC)
-            paramTypes(
-                String::class.java.name,
-                Int::class.javaPrimitiveType!!.name,
-                AssetManager::class.java.name,
-            )
-            returnType(Typeface::class.java.name)
-            usingEqStrings("BoldBold", "ItalicItalic", "fonts/")
-        }
-    }
-    val resolvePackAssetFile = resolveReactTypeface?.let { caller ->
-        dexFinder.findMethod {
-            matcher {
-                modifiers(Modifier.STATIC)
-                paramTypes(String::class.java.name)
-                returnType(File::class.java.name)
-                addCaller(DexMethod(caller).serialize())
-            }
-        }
-    }
-    val packClass = resolvePackAssetFile?.declaringClass
-    val fontsReadyField = packClass?.let { cls ->
-        dexFinder.findField {
-            matcher {
-                declaredClass(cls.name)
-                type(Boolean::class.javaPrimitiveType!!)
-                addReadMethod {
-                    declaredClass("com.discord.on_demand_resource.OnDemandResourceModule")
-                    name("hasOnDemandResource")
-                }
-            }
-        }
-    }
-    val fontsDirField = packClass?.let { cls ->
-        dexFinder.findField {
-            matcher {
-                declaredClass(cls.name)
-                type(File::class.java)
-                addReadMethod(DexMethod(resolvePackAssetFile).serialize())
-            }
-        }
-    }
-
     val appContextRef = AtomicReference<Context?>(null)
     withAppContext { ctx ->
         appContextRef.set(ctx)
-    }
-
-    fun preparePack(ctx: Context, name: String): File {
-        val dir = ensurePackExtracted(ctx, name)
-        if (name == "fonts") {
-            runCatching {
-                fontsDirField?.set(null, File(dir, "fonts"))
-                fontsReadyField?.setBoolean(null, true)
-            }
-        }
-        return dir
     }
 
     getPackPathMethod?.hook {
@@ -162,7 +104,7 @@ val fixOnDemandResources by tweak {
             val name = args.getOrNull(0) as? String ?: return@before
             val ctx = appContextRef.get() ?: return@before
             if (isBundledPack(ctx.assets, name)) {
-                result = preparePack(ctx, name).path
+                result = ensurePackExtracted(ctx, name).path
             }
         }
     }
@@ -178,11 +120,11 @@ val fixOnDemandResources by tweak {
             if (isBundledPack(ctx.assets, name)) {
                 val callback = args.getOrNull(1)
                 if (name in extractedPacks) {
-                    preparePack(ctx, name)
+                    ensurePackExtracted(ctx, name)
                     callback?.let { runCatching { invokeMethod?.invoke(it, true) } }
                 } else {
                     ioScope.launch {
-                        preparePack(ctx, name)
+                        ensurePackExtracted(ctx, name)
                         callback?.let { runCatching { invokeMethod?.invoke(it, true) } }
                     }
                 }
