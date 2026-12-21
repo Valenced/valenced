@@ -30,18 +30,18 @@ const getStoreModuleId = (name: string) => lookupModule(withStoreName(name))[1]
 export function openUserProfile(userId: string) {
     const [showUserProfileActionSheet] = lookupModule(
         withName<ShowUserProfileActionSheet>('showUserProfileActionSheet').and(
-            // [?, ?, ?, Logger, UserStore, ?, +1, ?, +3, ..., ImportTracker] as of 357017
+            // [?, +1, RelationshipStore, Logger, UserStore, ..., ImportTracker] as of 358015
             withDependencies(
                 ordered([
+                    relative(1),
+                    getStoreModuleId('RelationshipStore'),
                     LoggerModuleId,
                     getStoreModuleId('UserStore'),
-                    relative(1),
-                    relative(3),
                     ImportTrackerModuleId,
                 ]),
             ),
         ),
-    )
+    );
 
     if (showUserProfileActionSheet)
         showUserProfileActionSheet({ userId }, 'stack')
@@ -70,3 +70,4 @@ export function openLink(href: string) {
     if (LinkHandler) LinkHandler.handleClick({ href, onConfirm: open })
     else open()
 }
+
