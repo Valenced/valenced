@@ -12,6 +12,7 @@ export THEOS
 include $(THEOS)/makefiles/common.mk
 
 TWEAK_NAME = ValencedTweak
+ValencedTweak_LOGOS_DEFAULT_GENERATOR = libhooker
 
 ValencedTweak_FILES = $(wildcard Sources/*.x Sources/*.xm Sources/*.m Sources/*.mm Sources/**/*.x Sources/**/*.xm Sources/**/*.m Sources/**/*.mm)
 ValencedTweak_CFLAGS = -fobjc-arc -DPACKAGE_VERSION='@"$(THEOS_PACKAGE_BASE_VERSION)"' -DVERSION_CODE='@"$(VERSION_CODE)"' -I$(THEOS_PROJECT_DIR)/Headers
