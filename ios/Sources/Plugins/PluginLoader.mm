@@ -16,10 +16,31 @@ static id ParseJSONObjectOrEmpty(NSString *json) {
 }
 
 #include <dlfcn.h>
+#include <stdlib.h>
 #import <CommonCrypto/CommonDigest.h>
 #import <UIKit/UIKit.h>
 #include <objc/message.h>
 #import <objc/runtime.h>
+#include "shelled.h"
+
+typedef struct {
+    void *(*defaultInterpreter)(void);
+    uint64_t (*dlopen)(void *, const char *, uint64_t);
+    uint64_t (*dlsymExport)(void *, int, const char *);
+    int (*callExport)(void *, int, const char *, const uint64_t *, size_t, uint64_t *);
+    int (*dlclose)(void *, uint64_t);
+    const char *(*lastError)(void *);
+} ValencedShelledAPI;
+
+static BOOL LoadValencedShelledAPI(ValencedShelledAPI *api) {
+    api->defaultInterpreter = (void *(*)(void))dlsym(RTLD_DEFAULT, "shelled_default_interpreter");
+    api->dlopen = (uint64_t (*)(void *, const char *, uint64_t))dlsym(RTLD_DEFAULT, "shelled_dlopen");
+    api->dlsymExport = (uint64_t (*)(void *, int, const char *))dlsym(RTLD_DEFAULT, "shelled_dlsym_export");
+    api->callExport = (int (*)(void *, int, const char *, const uint64_t *, size_t, uint64_t *))dlsym(RTLD_DEFAULT, "shelled_call_export");
+    api->dlclose = (int (*)(void *, uint64_t))dlsym(RTLD_DEFAULT, "shelled_dlclose");
+    api->lastError = (const char *(*)(void *))dlsym(RTLD_DEFAULT, "shelled_last_error");
+    return api->defaultInterpreter && api->dlopen && api->dlsymExport && api->callExport && api->lastError;
+}
 
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Wincomplete-implementation"
@@ -328,6 +349,7 @@ NSString *PluginErrorCodeString(PluginErrorCode code) {
     NSMutableDictionary<NSString *, NSString *> *_pendingUpdates;
     NSMutableSet<NSString *> *_loadedDylibs;
     NSMutableDictionary<NSString *, LoadedPlugin *> *_loaded;
+    NSMutableDictionary<NSString *, NSDictionary<NSString *, Class> *> *_pluginClasses;
 }
 @end
 
@@ -347,6 +369,7 @@ NSString *PluginErrorCodeString(PluginErrorCode code) {
     _pendingUpdates = [NSMutableDictionary dictionary];
     _loadedDylibs = [NSMutableSet set];
     _loaded = [NSMutableDictionary dictionary];
+    _pluginClasses = [NSMutableDictionary dictionary];
     return self;
 }
 
@@ -393,6 +416,7 @@ NSString *PluginErrorCodeString(PluginErrorCode code) {
     [_failureRecords removeObjectForKey:pluginId];
     [_pendingUpdates removeObjectForKey:pluginId];
     [_loadedDylibs removeObject:pluginId];
+    [_pluginClasses removeObjectForKey:pluginId];
 }
 
 - (NSDictionary<NSString *, PluginManifest *> *)knownManifests {
@@ -855,6 +879,29 @@ NSString *PluginErrorCodeString(PluginErrorCode code) {
     return [NSURL fileURLWithPath:path];
 }
 
+- (NSDictionary<NSString *, Class> *)classesInImageAtPath:(NSString *)path {
+    NSMutableDictionary<NSString *, Class> *classes = [NSMutableDictionary dictionary];
+    if (!path) return classes;
+
+    NSString *resolvedPath = [path stringByResolvingSymlinksInPath];
+    int count = objc_getClassList(NULL, 0);
+    if (count <= 0) return classes;
+
+    __unsafe_unretained Class *list = (__unsafe_unretained Class *)malloc((size_t)count * sizeof(Class));
+    if (!list) return classes;
+    count = objc_getClassList(list, count);
+    for (int i = 0; i < count; i++) {
+        const char *imageName = class_getImageName(list[i]);
+        if (!imageName) continue;
+        NSString *imagePath = [[NSString stringWithUTF8String:imageName] stringByResolvingSymlinksInPath];
+        if ([imagePath isEqualToString:resolvedPath]) {
+            classes[NSStringFromClass(list[i])] = list[i];
+        }
+    }
+    free(list);
+    return classes;
+}
+
 - (LoadedPlugin *)loadRecord:(PluginRecord *)record late:(BOOL)late {
     if (late) record.flags |= PluginFlagStartedLate;
     if (!record.bundlePath) return nil;
@@ -871,28 +918,68 @@ NSString *PluginErrorCodeString(PluginErrorCode code) {
     id<Plugin> plugin = nil;
 
     void *handle = dlopen(dylibURL.path.UTF8String, RTLD_NOW);
-    if (!handle) {
-        NSString *msg = [NSString stringWithUTF8String:dlerror()] ?: @"dlopen failed";
-        ValencedLog(@"startNative: dlopen failed for %@: %@", record.manifest.id, msg);
-        record.errorInfo = [PluginErrorInfo errorWithCode:PluginErrorLoadFailed message:msg stack:nil];
-        return nil;
-    }
+    if (handle) {
+        void *symbol = dlsym(handle, "ValencedPluginMain");
+        if (!symbol) {
+            ValencedLog(@"startNative: missing ValencedPluginMain symbol in %@", record.manifest.id);
+            record.errorInfo = [PluginErrorInfo errorWithCode:PluginErrorLoadFailed message:@"Missing ValencedPluginMain symbol" stack:nil];
+            dlclose(handle);
+            return nil;
+        }
 
-    void *symbol = dlsym(handle, "ValencedPluginMain");
-    if (!symbol) {
-        ValencedLog(@"startNative: missing ValencedPluginMain symbol in %@", record.manifest.id);
-        record.errorInfo = [PluginErrorInfo errorWithCode:PluginErrorLoadFailed message:@"Missing ValencedPluginMain symbol" stack:nil];
-        dlclose(handle);
-        return nil;
-    }
-
-    id (*factory)(void) = (id (*)(void))symbol;
-    plugin = factory();
-    if (!plugin) {
-        ValencedLog(@"startNative: ValencedPluginMain returned nil for %@", record.manifest.id);
-        record.errorInfo = [PluginErrorInfo errorWithCode:PluginErrorLoadFailed message:@"ValencedPluginMain returned nil" stack:nil];
-        dlclose(handle);
-        return nil;
+        id (*factory)(void) = (id (*)(void))symbol;
+        plugin = factory();
+        if (!plugin) {
+            ValencedLog(@"startNative: ValencedPluginMain returned nil for %@", record.manifest.id);
+            record.errorInfo = [PluginErrorInfo errorWithCode:PluginErrorLoadFailed message:@"ValencedPluginMain returned nil" stack:nil];
+            dlclose(handle);
+            return nil;
+        }
+    } else {
+        NSString *dlopenError = [NSString stringWithUTF8String:dlerror()] ?: @"dlopen failed";
+        ValencedShelledAPI shelled = {0};
+        if (!LoadValencedShelledAPI(&shelled)) {
+            ValencedLog(@"startNative: dlopen failed for %@: %@ (ShelledRuntime unavailable)", record.manifest.id, dlopenError);
+            record.errorInfo = [PluginErrorInfo errorWithCode:PluginErrorLoadFailed message:dlopenError stack:nil];
+            return nil;
+        }
+        void *interp = shelled.defaultInterpreter();
+        if (!interp) {
+            ValencedLog(@"startNative: Shelled interpreter unavailable for %@", record.manifest.id);
+            record.errorInfo = [PluginErrorInfo errorWithCode:PluginErrorLoadFailed message:@"Shelled interpreter unavailable" stack:nil];
+            return nil;
+        }
+        uint64_t imageHandle = shelled.dlopen(interp, dylibURL.path.UTF8String, RTLD_NOW);
+        if (imageHandle == 0) {
+            const char *err = shelled.lastError(interp);
+            NSString *msg = (err && err[0]) ? [NSString stringWithUTF8String:err] : @"Shelled dlopen failed";
+            ValencedLog(@"startNative: Shelled dlopen failed for %@: %@", record.manifest.id, msg);
+            record.errorInfo = [PluginErrorInfo errorWithCode:PluginErrorLoadFailed message:msg stack:nil];
+            return nil;
+        }
+        int image = (int)(imageHandle - 1);
+        if (shelled.dlsymExport(interp, image, "ValencedPluginMain") == 0) {
+            ValencedLog(@"startNative: missing ValencedPluginMain symbol in %@ (Shelled)", record.manifest.id);
+            record.errorInfo = [PluginErrorInfo errorWithCode:PluginErrorLoadFailed message:@"Missing ValencedPluginMain symbol" stack:nil];
+            if (shelled.dlclose) shelled.dlclose(interp, imageHandle);
+            return nil;
+        }
+        uint64_t out = 0;
+        if (shelled.callExport(interp, image, "ValencedPluginMain", NULL, 0, &out) != 0) {
+            const char *err = shelled.lastError(interp);
+            NSString *msg = (err && err[0]) ? [NSString stringWithUTF8String:err] : @"ValencedPluginMain failed";
+            ValencedLog(@"startNative: Shelled ValencedPluginMain failed for %@: %@", record.manifest.id, msg);
+            record.errorInfo = [PluginErrorInfo errorWithCode:PluginErrorLoadFailed message:msg stack:nil];
+            if (shelled.dlclose) shelled.dlclose(interp, imageHandle);
+            return nil;
+        }
+        plugin = (__bridge id<Plugin>)(void *)(uintptr_t)out;
+        if (!plugin) {
+            ValencedLog(@"startNative: ValencedPluginMain returned nil for %@ (Shelled)", record.manifest.id);
+            record.errorInfo = [PluginErrorInfo errorWithCode:PluginErrorLoadFailed message:@"ValencedPluginMain returned nil" stack:nil];
+            if (shelled.dlclose) shelled.dlclose(interp, imageHandle);
+            return nil;
+        }
     }
     [_loadedDylibs addObject:record.manifest.id];
 
@@ -901,11 +988,33 @@ NSString *PluginErrorCodeString(PluginErrorCode code) {
         return nil;
     }
 
+    NSDictionary<NSString *, Class> *ownClasses = [self classesInImageAtPath:dylibURL.path];
+    for (NSString *otherId in _pluginClasses) {
+        for (NSString *name in ownClasses) {
+            if (_pluginClasses[otherId][name]) {
+                ValencedLog(@"Class name collision: '%@' is defined by both %@ and %@; prefix your classes with a plugin-unique prefix", name, otherId, record.manifest.id);
+            }
+        }
+    }
+    _pluginClasses[record.manifest.id] = ownClasses;
+
+    NSMutableArray<NSString *> *chain = [NSMutableArray array];
+    NSMutableDictionary<NSString *, NSDictionary<NSString *, Class> *> *depClasses = [NSMutableDictionary dictionary];
+    for (NSString *depId in record.manifest.dependencies) {
+        if ([record.unsatisfiedOptionalDependencies containsObject:depId]) continue;
+        if (!_records[depId] || _failureRecords[depId]) continue;
+        [chain addObject:depId];
+        NSDictionary<NSString *, Class> *classes = _pluginClasses[depId];
+        if (classes) depClasses[depId] = classes;
+    }
+
     PluginScope *scope = [[PluginScope alloc] initWithManifest:record.manifest];
     [scope setPluginDir:record.bundlePath];
     [scope setStorageDir:[self storageDirectoryForPlugin:record.manifest.id].path];
     [scope setEnabled:(record.flags & PluginFlagEnabled) != 0];
     [scope setStartedLate:(record.flags & PluginFlagStartedLate) != 0];
+    [scope setDependencies:chain];
+    [scope setDependencyClasses:depClasses];
 
     LoadedPlugin *entry = [[LoadedPlugin alloc] init];
     entry.plugin = plugin;
@@ -1022,6 +1131,7 @@ NSString *PluginErrorCodeString(PluginErrorCode code) {
     entry = _loaded[pluginId];
     if (!entry) return;
     [_loaded removeObjectForKey:pluginId];
+    [_pluginClasses removeObjectForKey:pluginId];
     if (entry.started) {
         @try {
             [entry.plugin stop:entry.scope];
