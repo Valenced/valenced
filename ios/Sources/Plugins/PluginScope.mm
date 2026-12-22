@@ -5,6 +5,7 @@
 
 @interface PluginScope ()
 @property (nonatomic, strong, readwrite) PluginManifest *manifest;
+@property (nonatomic, copy, readwrite) NSString *pluginDir;
 @property (nonatomic, copy, readwrite) NSString *storagePath;
 @property (nonatomic, copy, readwrite) NSString *storageDir;
 @property (nonatomic, assign, readwrite, getter=isEnabled) BOOL enabled;
@@ -46,6 +47,10 @@
 
 - (void)stop {
     [[PluginLoader sharedLoader] stopPlugin:self.manifest.id];
+}
+
+- (void)setPluginDir:(NSString *)pluginDir {
+    _pluginDir = [pluginDir copy];
 }
 
 - (void)setStoragePath:(NSString *)storagePath {

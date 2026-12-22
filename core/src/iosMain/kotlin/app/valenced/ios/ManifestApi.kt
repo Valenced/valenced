@@ -33,7 +33,10 @@ fun manifestParse(
             dependencies = manifest.dependencies.mapValues { (_, dep) ->
                 NormalizedDependency(version = dep.version.toString(), optional = dep.optional)
             },
-            dist = parsed.dist?.script?.takeIf { it.isNotEmpty() }?.let { NormalizedDist(script = it) },
+            dist = NormalizedDist(
+                script = parsed.dist?.script?.takeIf { it.isNotEmpty() },
+                ios = parsed.dist?.ios?.path?.takeIf { it.isNotEmpty() }?.let { NormalizedIosDist(path = it) },
+            ).takeIf { it.script != null || it.ios != null },
         ),
     )
 }
@@ -42,7 +45,10 @@ fun manifestParse(
 internal data class NormalizedDependency(val version: String, val optional: Boolean)
 
 @Serializable
-internal data class NormalizedDist(val script: String? = null)
+internal data class NormalizedIosDist(val path: String)
+
+@Serializable
+internal data class NormalizedDist(val script: String? = null, val ios: NormalizedIosDist? = null)
 
 @Serializable
 internal data class NormalizedManifest(

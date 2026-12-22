@@ -147,6 +147,21 @@ void RegisterAdditionalBridgeMethods(void);
 void RegisterThemesBridgeMethods(void);
 }
 
+void RegisterNativeMethod(NSString *name, NativeMethodHandler handler) {
+    if (!name || !handler) return;
+    NSMutableDictionary<NSString *, BridgeHandler> *registry = bridgeHandlers();
+    if (registry[name]) ValencedLog(@"Bridge method already exists and will be overridden: %@", name);
+    registry[name] = ^NSDictionary *(NSArray *args) {
+        id result = handler(args);
+        return @{@"result": result ?: [NSNull null]};
+    };
+}
+
+void UnregisterNativeMethod(NSString *name) {
+    if (!name) return;
+    [bridgeHandlers() removeObjectForKey:name];
+}
+
 void RegisterBridgeMethods(void) {
     ensureHandler(@{
         @"valenced.__callableReturn": ^NSDictionary *(NSArray *args) {

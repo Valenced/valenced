@@ -96,10 +96,16 @@
     }
 
     NSString *distScript = nil;
+    NSString *distIos = nil;
     NSDictionary *dist = parsed[@"dist"];
     if ([dist isKindOfClass:[NSDictionary class]]) {
         id script = dist[@"script"];
         if ([script isKindOfClass:[NSString class]] && ((NSString *) script).length > 0) distScript = script;
+        id ios = dist[@"ios"];
+        if ([ios isKindOfClass:[NSDictionary class]]) {
+            id iosPath = ((NSDictionary *) ios)[@"path"];
+            if ([iosPath isKindOfClass:[NSString class]] && ((NSString *) iosPath).length > 0) distIos = iosPath;
+        }
     }
 
     NSMutableArray<NSString *> *contributors = [NSMutableArray array];
@@ -119,6 +125,7 @@
                                                  dependencies:dependencies
                                                       version:version];
     manifest->_distScript = [distScript copy];
+    manifest->_distIos = [distIos copy];
     return manifest;
 }
 
@@ -143,6 +150,12 @@
         @"dependencies": deps,
     }];
     if (self.icon) dict[@"icon"] = self.icon;
+    if (self.distScript || self.distIos) {
+        NSMutableDictionary *dist = [NSMutableDictionary dictionary];
+        if (self.distScript) dist[@"script"] = self.distScript;
+        if (self.distIos) dist[@"ios"] = @{@"path": self.distIos};
+        dict[@"dist"] = dist;
+    }
     return dict;
 }
 
@@ -157,6 +170,7 @@
     m->_dependencies = [self.dependencies copy];
     m->_version = self.version;
     m->_distScript = [self.distScript copy];
+    m->_distIos = [self.distIos copy];
     return m;
 }
 

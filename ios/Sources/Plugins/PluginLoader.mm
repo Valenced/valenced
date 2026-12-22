@@ -837,17 +837,39 @@ NSString *PluginErrorCodeString(PluginErrorCode code) {
     return record;
 }
 
+/** Resolves the native binary for a record from `dist.ios.path`. `nil` when the plugin declares none. */
+- (nullable NSURL *)nativeBinaryURLForRecord:(PluginRecord *)record {
+    if (!record.bundlePath || record.manifest.distIos.length == 0) return nil;
+
+    NSString *relative = record.manifest.distIos;
+    NSString *path = [record.bundlePath stringByAppendingPathComponent:relative];
+
+    NSString *canonDir = [[record.bundlePath stringByResolvingSymlinksInPath] stringByAppendingString:@"/"];
+    NSString *canonPath = [path stringByResolvingSymlinksInPath];
+    if (![canonPath hasPrefix:canonDir]) {
+        record.errorInfo = [PluginErrorInfo errorWithCode:PluginErrorLoadFailed
+                                                  message:[NSString stringWithFormat:@"dist.ios.path escapes plugin directory: %@", relative]
+                                                   stack:nil];
+        return nil;
+    }
+    return [NSURL fileURLWithPath:path];
+}
+
 - (LoadedPlugin *)loadRecord:(PluginRecord *)record late:(BOOL)late {
     if (late) record.flags |= PluginFlagStartedLate;
     if (!record.bundlePath) return nil;
 
-    NSURL *dylibURL = [NSURL fileURLWithPath:[record.bundlePath stringByAppendingPathComponent:PLUGIN_BINARY_FILE]];
-    if (![[NSFileManager defaultManager] fileExistsAtPath:dylibURL.path]) return nil;
+    NSURL *dylibURL = [self nativeBinaryURLForRecord:record];
+    if (!dylibURL) return nil;
+    if (![[NSFileManager defaultManager] fileExistsAtPath:dylibURL.path]) {
+        NSString *msg = [NSString stringWithFormat:@"dist.ios.path does not exist: %@", record.manifest.distIos];
+        ValencedLog(@"startNative: %@ for %@", msg, record.manifest.id);
+        record.errorInfo = [PluginErrorInfo errorWithCode:PluginErrorLoadFailed message:msg stack:nil];
+        return nil;
+    }
 
     id<Plugin> plugin = nil;
 
-    // only in developer builds right now, should this probably have its own flag? yeah
-    #ifdef DEBUG
     void *handle = dlopen(dylibURL.path.UTF8String, RTLD_NOW);
     if (!handle) {
         NSString *msg = [NSString stringWithUTF8String:dlerror()] ?: @"dlopen failed";
@@ -873,7 +895,6 @@ NSString *PluginErrorCodeString(PluginErrorCode code) {
         return nil;
     }
     [_loadedDylibs addObject:record.manifest.id];
-    #endif
 
     if (!plugin) {
         ValencedLog(@"Ignoring native binary for %@: native plugins are debug-only", record.manifest.id);
@@ -881,6 +902,7 @@ NSString *PluginErrorCodeString(PluginErrorCode code) {
     }
 
     PluginScope *scope = [[PluginScope alloc] initWithManifest:record.manifest];
+    [scope setPluginDir:record.bundlePath];
     [scope setStorageDir:[self storageDirectoryForPlugin:record.manifest.id].path];
     [scope setEnabled:(record.flags & PluginFlagEnabled) != 0];
     [scope setStartedLate:(record.flags & PluginFlagStartedLate) != 0];
@@ -1119,10 +1141,18 @@ NSString *PluginErrorCodeString(PluginErrorCode code) {
         ValencedLog(@"startNative: %@ is JS-only (no bundle path); JS handles it", pluginId);
         return YES;
     }
-    NSURL *dylibURL = [NSURL fileURLWithPath:[record.bundlePath stringByAppendingPathComponent:PLUGIN_BINARY_FILE]];
-    if (![[NSFileManager defaultManager] fileExistsAtPath:dylibURL.path]) {
-        ValencedLog(@"startNative: %@ is JS-only (no dylib); JS handles it", pluginId);
+    NSURL *dylibURL = [self nativeBinaryURLForRecord:record];
+    if (!dylibURL) {
+        if (record.errorInfo) {
+            ValencedLog(@"startNative: %@ has no usable native binary: %@", pluginId, record.errorInfo.message);
+            return NO;
+        }
+        ValencedLog(@"startNative: %@ is JS-only (no dist.ios); JS handles it", pluginId);
         return YES;
+    }
+    if (![[NSFileManager defaultManager] fileExistsAtPath:dylibURL.path]) {
+        ValencedLog(@"startNative: dist.ios.path does not exist for %@: %@", pluginId, record.manifest.distIos);
+        return NO;
     }
     ValencedLog(@"startNative: loading dylib for %@", pluginId);
     LoadedPlugin *loaded = [self loadRecord:record late:YES];

@@ -26,15 +26,22 @@ NS_ASSUME_NONNULL_BEGIN
 @interface PluginScope : NSObject <HostScope>
 
 @property (nonatomic, strong, readonly) PluginManifest *manifest;
+@property (nonatomic, copy, readonly) NSString *pluginDir;
 @property (nonatomic, copy, readonly) NSString *storageDir;
 @property (nonatomic, copy, readonly) NSString *storagePath;
 @property (nonatomic, assign, readonly, getter=isEnabled) BOOL enabled;
 @property (nonatomic, assign, readonly, getter=isStartedLate) BOOL startedLate;
 
+/** The host app. On iOS this is the shared `UIApplication`. */
+@property (nonatomic, readonly) UIApplication *appContext;
+/** Topmost view controller right now, or `nil` when no window exists yet. */
+@property (nonatomic, readonly) UIViewController *appActivity;
+
 - (instancetype)init NS_UNAVAILABLE;
 + (instancetype) new NS_UNAVAILABLE;
 
 - (instancetype)initWithManifest:(PluginManifest *)manifest;
+- (void)setPluginDir:(NSString *)pluginDir;
 - (void)setStoragePath:(NSString *)storagePath;
 - (void)setStorageDir:(NSString *)storageDir;
 - (void)setEnabled:(BOOL)enabled;
