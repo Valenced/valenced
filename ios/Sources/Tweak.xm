@@ -254,14 +254,11 @@ static void injectValencedScripts(id instance)
 
 %end
 
-extern "C" void ThemesApplyAtBoot(void);
-
 %ctor
 {
     @autoreleasepool
     {
         %init;
         RegisterBridgeMethods();
-        ThemesApplyAtBoot();
     }
 }
