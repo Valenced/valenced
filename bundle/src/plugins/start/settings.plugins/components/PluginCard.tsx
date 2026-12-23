@@ -317,7 +317,7 @@ export const PluginInfo = memo(function PluginInfo({
                             onPress={onPressVersion}
                         />
                     ) : (
-                        <Text color="text-subtle" variant="text-sm/medium">
+                        <Text color="text-subtle" variant="body-sm/medium">
                             {version ? `${version} \u2022 ${size}` : size}
                         </Text>
                     ))}
@@ -377,7 +377,7 @@ export const PluginInfo = memo(function PluginInfo({
                             />
                             <Text
                                 color="text-subtle"
-                                variant="text-sm/medium"
+                                variant="body-sm/medium"
                                 lineClamp={1}
                             >
                                 {repository}
@@ -385,7 +385,7 @@ export const PluginInfo = memo(function PluginInfo({
                         </Stack>
                     ))}
                 {Boolean(description) && (
-                    <Text style={styles.grow} variant="text-md/medium">
+                    <Text style={styles.grow} variant="body-md/medium">
                         {description}
                     </Text>
                 )}

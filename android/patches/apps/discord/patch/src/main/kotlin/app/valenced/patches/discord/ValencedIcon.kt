@@ -19,27 +19,27 @@ private const val CUSTOM = "valenced_icon_custom"
 
 private val RGB = Regex("#[0-9A-Fa-f]{6}")
 
-val valencedIcon = patch("Valenced icon") {
-    description("Puts Discord's launcher icon on a color, Valenced's cyan by default, or replaces it with an image.")
+val valencedIcon = patch(DiscordPatchStrings.valencedIcon) {
+    description(DiscordPatchStrings.valencedIconDescription)
     compatibleWith(DISCORD)
 
     val iconOption = pathOption(
         "icon",
-        title = "Custom icon",
-        description = "The image to use as the launcher icon.",
+        title = DiscordPatchStrings.iconOptionTitle,
+        description = DiscordPatchStrings.iconOptionDescription,
     )
 
     val backgroundOption = stringOption(
         "background",
-        title = "Background color",
-        description = "The color behind Discord's logo, such as #37EBFF.",
+        title = DiscordPatchStrings.backgroundOptionTitle,
+        description = DiscordPatchStrings.backgroundOptionDescription,
         default = "#37EBFF",
     )
 
     val foregroundOption = stringOption(
         "foreground",
-        title = "Logo color",
-        description = "The color of Discord's logo, such as #000000.",
+        title = DiscordPatchStrings.foregroundOptionTitle,
+        description = DiscordPatchStrings.foregroundOptionDescription,
         default = "#000000",
     )
 

@@ -16,10 +16,31 @@ static id ParseJSONObjectOrEmpty(NSString *json) {
 }
 
 #include <dlfcn.h>
+#include <stdlib.h>
 #import <CommonCrypto/CommonDigest.h>
 #import <UIKit/UIKit.h>
 #include <objc/message.h>
 #import <objc/runtime.h>
+#include "shelled.h"
+
+typedef struct {
+    void *(*defaultInterpreter)(void);
+    uint64_t (*dlopen)(void *, const char *, uint64_t);
+    uint64_t (*dlsymExport)(void *, int, const char *);
+    int (*callExport)(void *, int, const char *, const uint64_t *, size_t, uint64_t *);
+    int (*dlclose)(void *, uint64_t);
+    const char *(*lastError)(void *);
+} ValencedShelledAPI;
+
+static BOOL LoadValencedShelledAPI(ValencedShelledAPI *api) {
+    api->defaultInterpreter = (void *(*)(void))dlsym(RTLD_DEFAULT, "shelled_default_interpreter");
+    api->dlopen = (uint64_t (*)(void *, const char *, uint64_t))dlsym(RTLD_DEFAULT, "shelled_dlopen");
+    api->dlsymExport = (uint64_t (*)(void *, int, const char *))dlsym(RTLD_DEFAULT, "shelled_dlsym_export");
+    api->callExport = (int (*)(void *, int, const char *, const uint64_t *, size_t, uint64_t *))dlsym(RTLD_DEFAULT, "shelled_call_export");
+    api->dlclose = (int (*)(void *, uint64_t))dlsym(RTLD_DEFAULT, "shelled_dlclose");
+    api->lastError = (const char *(*)(void *))dlsym(RTLD_DEFAULT, "shelled_last_error");
+    return api->defaultInterpreter && api->dlopen && api->dlsymExport && api->callExport && api->lastError;
+}
 
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Wincomplete-implementation"
@@ -33,6 +54,7 @@ static id ParseJSONObjectOrEmpty(NSString *json) {
 @end
 
 static NSString * const kManifestFile = @"manifest.json";
+static NSString * const kShippedManifestFile = @"valenced.manifest.json";
 static NSString * const kReservedIds[] = {@"valenced.api", @"discord"};
 static NSString *const  kConfirmTmpPrefix = @".confirm-";
 // we like super dont need this but its here incase android uses this one day (it definetly wont we will just rewrite it all) (we did infact switch to kmp)
@@ -42,6 +64,118 @@ static inline BOOL isReservedPluginId(NSString *pluginId) {
     for (size_t i = 0; i < sizeof(kReservedIds) / sizeof(kReservedIds[0]); i++)
         if ([kReservedIds[i] isEqualToString:pluginId]) return YES;
     return NO;
+}
+
+static BOOL JSONBoolValue(NSDictionary *dict, NSString *key) {
+    id value = dict[key];
+    return [value isKindOfClass:[NSNumber class]] ? [value boolValue] : NO;
+}
+
+static NSURL *ShippedManifestURLInBundle(NSBundle *bundle) {
+    if (!bundle) return nil;
+
+    NSString *path = [bundle pathForResource:@"valenced.manifest" ofType:@"json"];
+    if (path) return [NSURL fileURLWithPath:path];
+
+    NSString *resourcesPath = [bundle pathForResource:@"ValencedManifest" ofType:@"bundle"];
+    if (!resourcesPath) return nil;
+    path = [resourcesPath stringByAppendingPathComponent:@"valenced.manifest.json"];
+    if (![[NSFileManager defaultManager] fileExistsAtPath:path]) return nil;
+    return [NSURL fileURLWithPath:path];
+}
+
+static NSURL *ShippedBundleManifestURL(void) {
+    Dl_info info = {};
+    if (dladdr((const void *)&ShippedBundleManifestURL, &info) && info.dli_fname) {
+        NSString *dir = [[NSString stringWithUTF8String:info.dli_fname] stringByDeletingLastPathComponent];
+        NSArray<NSString *> *candidates = @[
+            [dir stringByAppendingPathComponent:kShippedManifestFile],
+            [dir stringByAppendingPathComponent:@"ValencedManifest.bundle/valenced.manifest.json"],
+        ];
+        for (NSString *path in candidates) {
+            if ([[NSFileManager defaultManager] fileExistsAtPath:path]) {
+                return [NSURL fileURLWithPath:path];
+            }
+        }
+    }
+
+    NSMutableArray<NSBundle *> *bundles = [NSMutableArray array];
+    NSBundle *classBundle = [NSBundle bundleForClass:[PluginLoader class]];
+    if (classBundle) [bundles addObject:classBundle];
+    NSBundle *mainBundle = [NSBundle mainBundle];
+    if (mainBundle) [bundles addObject:mainBundle];
+
+    for (NSBundle *bundle in bundles) {
+        NSURL *url = ShippedManifestURLInBundle(bundle);
+        if (url) return url;
+    }
+    return nil;
+}
+
+static PluginRecord *BundledPluginRecordFromEntry(NSDictionary *entry, NSString *bundleVersion) {
+    if (![entry isKindOfClass:[NSDictionary class]]) return nil;
+
+    NSString *pluginId = [entry[@"id"] isKindOfClass:[NSString class]] ? entry[@"id"] : nil;
+    if (pluginId.length == 0) return nil;
+
+    if (isReservedPluginId(pluginId)) return nil;
+
+    NSString *version = [entry[@"version"] isKindOfClass:[NSString class]] ? entry[@"version"] : bundleVersion;
+    if (version.length == 0) return nil;
+
+    NSMutableDictionary<NSString *, id> *dependencies = [NSMutableDictionary dictionary];
+    NSDictionary *rawDependencies = [entry[@"dependencies"] isKindOfClass:[NSDictionary class]] ? entry[@"dependencies"] : nil;
+    for (NSString *depId in rawDependencies) {
+        if ([rawDependencies[depId] isKindOfClass:[NSDictionary class]]) dependencies[depId] = rawDependencies[depId];
+    }
+
+    if (!isReservedPluginId(pluginId)) {
+        dependencies[@"valenced.api"] = dependencies[@"valenced.api"] ?: @{};
+        dependencies[@"discord"] = dependencies[@"discord"] ?: @{};
+    }
+
+    NSMutableArray<NSString *> *contributors = [NSMutableArray array];
+    NSArray *rawContributors =
+        [entry[@"contributors"] isKindOfClass:[NSArray class]] ? entry[@"contributors"] : nil;
+    for (id contributor in rawContributors) {
+        if ([contributor isKindOfClass:[NSString class]]) [contributors addObject:contributor];
+    }
+
+    NSMutableDictionary *manifestDict = [NSMutableDictionary dictionaryWithDictionary:@{
+        @"format": @1,
+        @"id": pluginId,
+        @"name": [entry[@"name"] isKindOfClass:[NSString class]] ? entry[@"name"] : pluginId,
+        @"description": [entry[@"description"] isKindOfClass:[NSString class]] ? entry[@"description"] : @"",
+        @"author": [entry[@"author"] isKindOfClass:[NSString class]] ? entry[@"author"] : @"",
+        @"contributors": contributors,
+        @"version": version,
+        @"dependencies": dependencies,
+    }];
+    NSString *icon = [entry[@"icon"] isKindOfClass:[NSString class]] ? entry[@"icon"] : nil;
+    if (icon.length > 0) manifestDict[@"icon"] = icon;
+
+    NSString *parseError = nil;
+    PluginManifest *manifest = [PluginManifest manifestFromDictionary:manifestDict error:&parseError];
+    if (!manifest) {
+        ValencedLog(@"Skipping bundled plugin '%@': %@", pluginId, parseError ?: @"invalid manifest");
+        return nil;
+    }
+
+    PluginRecord *record = [PluginRecord recordWithManifest:manifest];
+    record.isInternal = YES;
+    record.isEssential = JSONBoolValue(entry, @"essential");
+    record.isEnabledByDefault = record.isEssential || JSONBoolValue(entry, @"enabledByDefault");
+    record.flags = (record.isEssential || record.isEnabledByDefault) ? PluginFlagEnabled : 0;
+
+    NSDictionary *defaultSource = [entry[@"defaultSource"] isKindOfClass:[NSDictionary class]]
+        ? entry[@"defaultSource"] : nil;
+    NSString *defaultRepo = [defaultSource[@"repo"] isKindOfClass:[NSString class]] ? defaultSource[@"repo"] : nil;
+    if (defaultRepo.length > 0) {
+        record.defaultSourceRepo = defaultRepo;
+        record.defaultSourceChannel = [defaultSource[@"channel"] isKindOfClass:[NSString class]]
+            ? defaultSource[@"channel"] : nil;
+    }
+    return record;
 }
 
 BOOL RequireValidPluginId(NSString *id) {
@@ -142,6 +276,7 @@ NSString *PluginErrorCodeString(PluginErrorCode code) {
         @"name": self.manifest.name,
         @"description": self.manifest.descriptionText ?: @"",
         @"author": self.manifest.author ?: @"",
+        @"contributors": self.manifest.contributors ?: @[],
         @"icon": self.manifest.icon ?: [NSNull null],
         @"dependencies": deps,
         @"version": @{
@@ -214,6 +349,7 @@ NSString *PluginErrorCodeString(PluginErrorCode code) {
     NSMutableDictionary<NSString *, NSString *> *_pendingUpdates;
     NSMutableSet<NSString *> *_loadedDylibs;
     NSMutableDictionary<NSString *, LoadedPlugin *> *_loaded;
+    NSMutableDictionary<NSString *, NSDictionary<NSString *, Class> *> *_pluginClasses;
 }
 @end
 
@@ -233,6 +369,7 @@ NSString *PluginErrorCodeString(PluginErrorCode code) {
     _pendingUpdates = [NSMutableDictionary dictionary];
     _loadedDylibs = [NSMutableSet set];
     _loaded = [NSMutableDictionary dictionary];
+    _pluginClasses = [NSMutableDictionary dictionary];
     return self;
 }
 
@@ -279,6 +416,7 @@ NSString *PluginErrorCodeString(PluginErrorCode code) {
     [_failureRecords removeObjectForKey:pluginId];
     [_pendingUpdates removeObjectForKey:pluginId];
     [_loadedDylibs removeObject:pluginId];
+    [_pluginClasses removeObjectForKey:pluginId];
 }
 
 - (NSDictionary<NSString *, PluginManifest *> *)knownManifests {
@@ -344,6 +482,7 @@ NSString *PluginErrorCodeString(PluginErrorCode code) {
                                       name:@"Valenced Plugin API"
                                description:@"Provides the Valenced plugin API."
                                     author:@"Valenced"
+                              contributors:@[]
                                       icon:nil
                               dependencies:@{}
                                    version:apiVer];
@@ -352,6 +491,7 @@ NSString *PluginErrorCodeString(PluginErrorCode code) {
                                       name:@"Discord"
                                description:@"Provides the host Discord app version."
                                     author:@"Discord"
+                              contributors:@[]
                                       icon:nil
                               dependencies:@{}
                                    version:hostVer];
@@ -370,11 +510,44 @@ NSString *PluginErrorCodeString(PluginErrorCode code) {
     return factories;
 }
 
-- (NSArray<PluginRecord *> *)providerRecords {
-    static NSArray<PluginRecord *> *providers;
+- (NSArray<PluginRecord *> *)bundledRecords {
+    NSData *data = ValencedEmbeddedSection("__vmanifest");
+    if (!data) {
+        NSURL *manifestURL = ShippedBundleManifestURL();
+        if (!manifestURL) {
+            ValencedLog(@"No shipped bundle manifest found; bundled plugin dependencies are unavailable");
+            return @[];
+        }
+        data = [NSData dataWithContentsOfURL:manifestURL];
+    }
+    NSDictionary *manifest = data ? [NSJSONSerialization JSONObjectWithData:data options:0 error:nil] : nil;
+    if (![manifest isKindOfClass:[NSDictionary class]]) {
+        ValencedLog(@"Failed to read shipped bundle manifest");
+        return @[];
+    }
+
+    NSString *bundleVersion = [manifest[@"version"] isKindOfClass:[NSString class]] ? manifest[@"version"] : nil;
+    if (bundleVersion.length == 0) {
+        ValencedLog(@"Shipped bundle manifest has no version");
+        return @[];
+    }
+
+    NSArray *entries = [manifest[@"plugins"] isKindOfClass:[NSArray class]] ? manifest[@"plugins"] : @[];
+    NSMutableArray<PluginRecord *> *records = [NSMutableArray arrayWithCapacity:entries.count];
+    for (id entry in entries) {
+        if (![entry isKindOfClass:[NSDictionary class]]) continue;
+        PluginRecord *record = BundledPluginRecordFromEntry(entry, bundleVersion);
+        if (record) [records addObject:record];
+    }
+    return records;
+}
+
+- (NSArray<PluginRecord *> *)internalRecords {
+    static NSArray<PluginRecord *> *records;
     static dispatch_once_t onceToken;
     dispatch_once(&onceToken, ^{
-        NSMutableArray *records = [NSMutableArray array];
+        NSMutableArray *all = [NSMutableArray array];
+        NSMutableSet<NSString *> *knownIds = [NSMutableSet set];
         for (InternalPluginFactory *factory in [self internalFactories]) {
             PluginRecord *record = [PluginRecord recordWithManifest:factory.manifest];
             record.isInternal = factory.internalFlag;
@@ -382,11 +555,28 @@ NSString *PluginErrorCodeString(PluginErrorCode code) {
             record.isEnabledByDefault = factory.enabledByDefaultFlag;
             record.isApi = factory.apiFlag;
             record.flags = PluginFlagEnabled;
-            [records addObject:record];
+            [all addObject:record];
+            [knownIds addObject:record.manifest.id];
         }
-        providers = records;
+        for (PluginRecord *record in [self bundledRecords]) {
+            NSString *pluginId = record.manifest.id;
+            if ([knownIds containsObject:pluginId]) continue;
+            [all addObject:record];
+            [knownIds addObject:pluginId];
+        }
+        records = all;
     });
-    return providers;
+    return records;
+}
+
+- (void)seedDefaultSourcesForInternalRecords:(NSArray<PluginRecord *> *)records {
+    NSDictionary<NSString *, PluginSource *> *existing = SourcesStoreAll();
+    for (PluginRecord *record in records) {
+        if (!record.defaultSourceRepo) continue;
+        NSString *pluginId = record.manifest.id;
+        if (existing[pluginId]) continue;
+        SourcesStoreSet(pluginId, record.defaultSourceRepo, record.defaultSourceChannel);
+    }
 }
 
 - (void)loadPlugins {
@@ -402,19 +592,37 @@ NSString *PluginErrorCodeString(PluginErrorCode code) {
     PluginStatesStore *store = [PluginStatesStore sharedStore];
     [store ensureLoaded];
 
-    NSMutableDictionary<NSString *, PluginRecord *> *discovered = [NSMutableDictionary dictionary];
     [_failureRecords removeAllObjects];
     [_records removeAllObjects];
 
-    NSArray<PluginRecord *> *providers = [self providerRecords];
-    for (PluginRecord *provider in providers) {
-        _records[provider.manifest.id] = provider;
+
+    NSArray<PluginRecord *> *internals = [self internalRecords];
+    [self seedDefaultSourcesForInternalRecords:internals];
+
+    NSDictionary<NSString *, PluginSource *> *sources = SourcesStoreAll();
+    NSMutableSet<NSString *> *shadowedIds = [NSMutableSet set];
+    for (PluginRecord *record in internals) {
+        NSString *pluginId = record.manifest.id;
+        if (!sources[pluginId]) continue;
+        NSURL *installedManifest = [[dist URLByAppendingPathComponent:pluginId] URLByAppendingPathComponent:kManifestFile];
+        if (![fm fileExistsAtPath:installedManifest.path]) continue;
+        [shadowedIds addObject:pluginId];
+        ValencedLog(@"Using installed copy of internal plugin: %@", pluginId);
     }
 
-    NSArray<NSURL *> *contents = [[fm contentsOfDirectoryAtURL:dist includingPropertiesForKeys:nil options:0 error:nil]
-        sortedArrayUsingComparator:^NSComparisonResult(NSURL *a, NSURL *b) {
-            return [a.path caseInsensitiveCompare:b.path];
-        }];
+    NSMutableArray<PluginRecord *> *known = [NSMutableArray arrayWithCapacity:internals.count];
+    NSMutableSet<NSString *> *knownIds = [NSMutableSet set];
+    NSMutableDictionary<NSString *, PluginManifest *> *graphKnown = [NSMutableDictionary dictionary];
+    for (PluginRecord *record in internals) {
+        NSString *pluginId = record.manifest.id;
+        if ([shadowedIds containsObject:pluginId]) continue;
+        [known addObject:record];
+        [knownIds addObject:pluginId];
+        graphKnown[pluginId] = record.manifest;
+    }
+
+    NSMutableDictionary<NSString *, PluginRecord *> *discovered = [NSMutableDictionary dictionary];
+    NSArray<NSURL *> *contents = [fm contentsOfDirectoryAtURL:dist includingPropertiesForKeys:nil options:0 error:nil];
     for (NSURL *url in contents) {
         if ([url.lastPathComponent hasPrefix:@"."]) continue;
         NSURL *manifestURL = [url URLByAppendingPathComponent:kManifestFile];
@@ -443,18 +651,18 @@ NSString *PluginErrorCodeString(PluginErrorCode code) {
             [self clearPersistedState:url.lastPathComponent];
             continue;
         }
-        if (discovered[manifest.id] || _failureRecords[manifest.id]) continue;
+        if ([knownIds containsObject:manifest.id]) {
+            ValencedLog(@"Ignoring installed copy of internal plugin '%@' in '%@'", manifest.id, url.lastPathComponent);
+            continue;
+        }
+        if (discovered[manifest.id]) continue;
+        [_failureRecords removeObjectForKey:manifest.id];
         PluginRecord *record = [PluginRecord recordWithManifest:manifest];
         record.bundlePath = [url path];
-        record.scriptContent = [self readScriptForDirectory:url manifest:record.manifest];
+        record.scriptContent = [self readScriptForDirectory:url manifest:manifest];
         discovered[manifest.id] = record;
+        graphKnown[manifest.id] = manifest;
     }
-
-    NSMutableDictionary<NSString *, PluginRecord *> *recordsById = [NSMutableDictionary dictionaryWithDictionary:discovered];
-    for (PluginRecord *provider in providers) recordsById[provider.manifest.id] = provider;
-
-    NSMutableDictionary<NSString *, PluginManifest *> *graphKnown = [NSMutableDictionary dictionaryWithCapacity:recordsById.count];
-    for (NSString *id in recordsById) graphKnown[id] = recordsById[id].manifest;
 
     NSString *graphJson = [self graphManifestsJsonForManifests:graphKnown];
     if (!graphJson) {
@@ -517,16 +725,16 @@ NSString *PluginErrorCodeString(PluginErrorCode code) {
         }
     }
 
-    NSMutableArray<PluginRecord *> *ordered = [NSMutableArray array];
+    NSMutableArray<PluginRecord *> *external = [NSMutableArray array];
     NSArray *orderedIds = graphResult[@"ordered"];
     if ([orderedIds isKindOfClass:[NSArray class]]) {
         for (NSString *pluginId in orderedIds) {
             PluginRecord *record = discovered[pluginId];
-            if (record) [ordered addObject:record];
+            if (record) [external addObject:record];
         }
     }
 
-    for (PluginRecord *record in ordered) {
+    for (PluginRecord *record in external) {
         NSString *id = record.manifest.id;
         NSMutableArray<PluginErrorInfo *> *failedDeps = [NSMutableArray array];
         for (NSString *depId in record.manifest.dependencies) {
@@ -546,8 +754,13 @@ NSString *PluginErrorCodeString(PluginErrorCode code) {
         _records[id] = record;
     }
 
+    for (PluginRecord *record in known) _records[record.manifest.id] = record;
+
+    NSMutableArray<PluginRecord *> *loadable = [NSMutableArray arrayWithArray:known];
+    [loadable addObjectsFromArray:external];
+
     [store batchSave:^{
-        for (PluginRecord *record in ordered) {
+        for (PluginRecord *record in loadable) {
             NSString *id = record.manifest.id;
             BOOL essential = record.isEssential || isReservedPluginId(id);
             BOOL enabledByDefault = record.isEnabledByDefault || [id hasPrefix:@"internal."];
@@ -571,7 +784,7 @@ NSString *PluginErrorCodeString(PluginErrorCode code) {
 - (void)recordFailureForId:(NSString *)id manifest:(PluginManifest *)manifest errors:(NSArray<PluginErrorInfo *> *)errors {
     PluginRecord *record = manifest ? [PluginRecord recordWithManifest:manifest] : nil;
     if (!record) {
-        PluginManifest *placeholder = [PluginManifest manifestWithId:id name:id description:@"" author:@"" icon:nil dependencies:@{} version:[PluginVersion versionWithNumbers:@[@0] label:nil]];
+        PluginManifest *placeholder = [PluginManifest manifestWithId:id name:id description:@"" author:@"" contributors:@[] icon:nil dependencies:@{} version:[PluginVersion versionWithNumbers:@[@0] label:nil]];
         record = [PluginRecord recordWithManifest:placeholder];
         record.flags = 0;
     } else {
@@ -648,42 +861,172 @@ NSString *PluginErrorCodeString(PluginErrorCode code) {
     return record;
 }
 
+/** Resolves the native binary for a record from `dist.ios.path`. `nil` when the plugin declares none. */
+- (nullable NSURL *)nativeBinaryURLForRecord:(PluginRecord *)record {
+    if (!record.bundlePath || record.manifest.distIos.length == 0) return nil;
+
+    NSString *relative = record.manifest.distIos;
+    NSString *path = [record.bundlePath stringByAppendingPathComponent:relative];
+
+    NSString *canonDir = [[record.bundlePath stringByResolvingSymlinksInPath] stringByAppendingString:@"/"];
+    NSString *canonPath = [path stringByResolvingSymlinksInPath];
+    if (![canonPath hasPrefix:canonDir]) {
+        record.errorInfo = [PluginErrorInfo errorWithCode:PluginErrorLoadFailed
+                                                  message:[NSString stringWithFormat:@"dist.ios.path escapes plugin directory: %@", relative]
+                                                   stack:nil];
+        return nil;
+    }
+    return [NSURL fileURLWithPath:path];
+}
+
+- (NSDictionary<NSString *, Class> *)classesInImageAtPath:(NSString *)path {
+    NSMutableDictionary<NSString *, Class> *classes = [NSMutableDictionary dictionary];
+    if (!path) return classes;
+
+    NSString *resolvedPath = [path stringByResolvingSymlinksInPath];
+    int count = objc_getClassList(NULL, 0);
+    if (count <= 0) return classes;
+
+    __unsafe_unretained Class *list = (__unsafe_unretained Class *)malloc((size_t)count * sizeof(Class));
+    if (!list) return classes;
+    count = objc_getClassList(list, count);
+    for (int i = 0; i < count; i++) {
+        const char *imageName = class_getImageName(list[i]);
+        if (!imageName) continue;
+        NSString *imagePath = [[NSString stringWithUTF8String:imageName] stringByResolvingSymlinksInPath];
+        if ([imagePath isEqualToString:resolvedPath]) {
+            classes[NSStringFromClass(list[i])] = list[i];
+        }
+    }
+    free(list);
+    return classes;
+}
+
 - (LoadedPlugin *)loadRecord:(PluginRecord *)record late:(BOOL)late {
     if (late) record.flags |= PluginFlagStartedLate;
+    if (!record.bundlePath) return nil;
 
-    NSURL *dylibURL = [NSURL fileURLWithPath:[record.bundlePath stringByAppendingPathComponent:PLUGIN_BINARY_FILE]];
-    if (![[NSFileManager defaultManager] fileExistsAtPath:dylibURL.path]) return nil;
-
-    void *handle = dlopen(dylibURL.path.UTF8String, RTLD_NOW);
-    if (!handle) {
-        NSString *msg = [NSString stringWithUTF8String:dlerror()] ?: @"dlopen failed";
-        ValencedLog(@"startNative: dlopen failed for %@: %@", record.manifest.id, msg);
+    NSURL *dylibURL = [self nativeBinaryURLForRecord:record];
+    if (!dylibURL) return nil;
+    if (![[NSFileManager defaultManager] fileExistsAtPath:dylibURL.path]) {
+        NSString *msg = [NSString stringWithFormat:@"dist.ios.path does not exist: %@", record.manifest.distIos];
+        ValencedLog(@"startNative: %@ for %@", msg, record.manifest.id);
         record.errorInfo = [PluginErrorInfo errorWithCode:PluginErrorLoadFailed message:msg stack:nil];
         return nil;
     }
 
-    void *symbol = dlsym(handle, "ValencedPluginMain");
-    if (!symbol) {
-        ValencedLog(@"startNative: missing ValencedPluginMain symbol in %@", record.manifest.id);
-        record.errorInfo = [PluginErrorInfo errorWithCode:PluginErrorLoadFailed message:@"Missing ValencedPluginMain symbol" stack:nil];
-        dlclose(handle);
-        return nil;
-    }
+    id<Plugin> plugin = nil;
 
-    id (*factory)(void) = (id (*)(void))symbol;
-    id<Plugin> plugin = factory();
-    if (!plugin) {
-        ValencedLog(@"startNative: ValencedPluginMain returned nil for %@", record.manifest.id);
-        record.errorInfo = [PluginErrorInfo errorWithCode:PluginErrorLoadFailed message:@"ValencedPluginMain returned nil" stack:nil];
-        dlclose(handle);
-        return nil;
+#ifdef VALENCED_FORCE_SHELLED
+    ValencedLog(@"startNative: forcing Shelled runtime for %@", record.manifest.id);
+    void *handle = NULL;
+#else
+    void *handle = dlopen(dylibURL.path.UTF8String, RTLD_NOW);
+#endif
+    if (handle) {
+        void *symbol = dlsym(handle, "ValencedPluginMain");
+        if (!symbol) {
+            ValencedLog(@"startNative: missing ValencedPluginMain symbol in %@", record.manifest.id);
+            record.errorInfo = [PluginErrorInfo errorWithCode:PluginErrorLoadFailed message:@"Missing ValencedPluginMain symbol" stack:nil];
+            dlclose(handle);
+            return nil;
+        }
+
+        id (*factory)(void) = (id (*)(void))symbol;
+        plugin = factory();
+        if (!plugin) {
+            ValencedLog(@"startNative: ValencedPluginMain returned nil for %@", record.manifest.id);
+            record.errorInfo = [PluginErrorInfo errorWithCode:PluginErrorLoadFailed message:@"ValencedPluginMain returned nil" stack:nil];
+            dlclose(handle);
+            return nil;
+        }
+    } else {
+#ifndef VALENCED_FORCE_SHELLED
+        NSString *dlopenError = [NSString stringWithUTF8String:dlerror()] ?: @"dlopen failed";
+#endif
+        ValencedShelledAPI shelled = {0};
+        if (!LoadValencedShelledAPI(&shelled)) {
+#ifdef VALENCED_FORCE_SHELLED
+            ValencedLog(@"startNative: ShelledRuntime unavailable for %@ (forced)", record.manifest.id);
+            record.errorInfo = [PluginErrorInfo errorWithCode:PluginErrorLoadFailed message:@"ShelledRuntime unavailable" stack:nil];
+#else
+            ValencedLog(@"startNative: dlopen failed for %@: %@ (ShelledRuntime unavailable)", record.manifest.id, dlopenError);
+            record.errorInfo = [PluginErrorInfo errorWithCode:PluginErrorLoadFailed message:dlopenError stack:nil];
+#endif
+            return nil;
+        }
+        void *interp = shelled.defaultInterpreter();
+        if (!interp) {
+            ValencedLog(@"startNative: Shelled interpreter unavailable for %@", record.manifest.id);
+            record.errorInfo = [PluginErrorInfo errorWithCode:PluginErrorLoadFailed message:@"Shelled interpreter unavailable" stack:nil];
+            return nil;
+        }
+        uint64_t imageHandle = shelled.dlopen(interp, dylibURL.path.UTF8String, RTLD_NOW);
+        if (imageHandle == 0) {
+            const char *err = shelled.lastError(interp);
+            NSString *msg = (err && err[0]) ? [NSString stringWithUTF8String:err] : @"Shelled dlopen failed";
+            ValencedLog(@"startNative: Shelled dlopen failed for %@: %@", record.manifest.id, msg);
+            record.errorInfo = [PluginErrorInfo errorWithCode:PluginErrorLoadFailed message:msg stack:nil];
+            return nil;
+        }
+        int image = (int)(imageHandle - 1);
+        if (shelled.dlsymExport(interp, image, "ValencedPluginMain") == 0) {
+            ValencedLog(@"startNative: missing ValencedPluginMain symbol in %@ (Shelled)", record.manifest.id);
+            record.errorInfo = [PluginErrorInfo errorWithCode:PluginErrorLoadFailed message:@"Missing ValencedPluginMain symbol" stack:nil];
+            if (shelled.dlclose) shelled.dlclose(interp, imageHandle);
+            return nil;
+        }
+        uint64_t out = 0;
+        if (shelled.callExport(interp, image, "ValencedPluginMain", NULL, 0, &out) != 0) {
+            const char *err = shelled.lastError(interp);
+            NSString *msg = (err && err[0]) ? [NSString stringWithUTF8String:err] : @"ValencedPluginMain failed";
+            ValencedLog(@"startNative: Shelled ValencedPluginMain failed for %@: %@", record.manifest.id, msg);
+            record.errorInfo = [PluginErrorInfo errorWithCode:PluginErrorLoadFailed message:msg stack:nil];
+            if (shelled.dlclose) shelled.dlclose(interp, imageHandle);
+            return nil;
+        }
+        plugin = (__bridge id<Plugin>)(void *)(uintptr_t)out;
+        if (!plugin) {
+            ValencedLog(@"startNative: ValencedPluginMain returned nil for %@ (Shelled)", record.manifest.id);
+            record.errorInfo = [PluginErrorInfo errorWithCode:PluginErrorLoadFailed message:@"ValencedPluginMain returned nil" stack:nil];
+            if (shelled.dlclose) shelled.dlclose(interp, imageHandle);
+            return nil;
+        }
     }
     [_loadedDylibs addObject:record.manifest.id];
 
+    if (!plugin) {
+        ValencedLog(@"Ignoring native binary for %@: native plugins are debug-only", record.manifest.id);
+        return nil;
+    }
+
+    NSDictionary<NSString *, Class> *ownClasses = [self classesInImageAtPath:dylibURL.path];
+    for (NSString *otherId in _pluginClasses) {
+        for (NSString *name in ownClasses) {
+            if (_pluginClasses[otherId][name]) {
+                ValencedLog(@"Class name collision: '%@' is defined by both %@ and %@; prefix your classes with a plugin-unique prefix", name, otherId, record.manifest.id);
+            }
+        }
+    }
+    _pluginClasses[record.manifest.id] = ownClasses;
+
+    NSMutableArray<NSString *> *chain = [NSMutableArray array];
+    NSMutableDictionary<NSString *, NSDictionary<NSString *, Class> *> *depClasses = [NSMutableDictionary dictionary];
+    for (NSString *depId in record.manifest.dependencies) {
+        if ([record.unsatisfiedOptionalDependencies containsObject:depId]) continue;
+        if (!_records[depId] || _failureRecords[depId]) continue;
+        [chain addObject:depId];
+        NSDictionary<NSString *, Class> *classes = _pluginClasses[depId];
+        if (classes) depClasses[depId] = classes;
+    }
+
     PluginScope *scope = [[PluginScope alloc] initWithManifest:record.manifest];
+    [scope setPluginDir:record.bundlePath];
     [scope setStorageDir:[self storageDirectoryForPlugin:record.manifest.id].path];
     [scope setEnabled:(record.flags & PluginFlagEnabled) != 0];
     [scope setStartedLate:(record.flags & PluginFlagStartedLate) != 0];
+    [scope setDependencies:chain];
+    [scope setDependencyClasses:depClasses];
 
     LoadedPlugin *entry = [[LoadedPlugin alloc] init];
     entry.plugin = plugin;
@@ -800,6 +1143,7 @@ NSString *PluginErrorCodeString(PluginErrorCode code) {
     entry = _loaded[pluginId];
     if (!entry) return;
     [_loaded removeObjectForKey:pluginId];
+    [_pluginClasses removeObjectForKey:pluginId];
     if (entry.started) {
         @try {
             [entry.plugin stop:entry.scope];
@@ -915,10 +1259,22 @@ NSString *PluginErrorCodeString(PluginErrorCode code) {
         ValencedLog(@"startNative: '%@' has no native record (JS-only or unknown)", pluginId);
         return YES;
     }
-    NSURL *dylibURL = [NSURL fileURLWithPath:[record.bundlePath stringByAppendingPathComponent:PLUGIN_BINARY_FILE]];
-    if (![[NSFileManager defaultManager] fileExistsAtPath:dylibURL.path]) {
-        ValencedLog(@"startNative: %@ is JS-only (no dylib); JS handles it", pluginId);
+    if (!record.bundlePath) {
+        ValencedLog(@"startNative: %@ is JS-only (no bundle path); JS handles it", pluginId);
         return YES;
+    }
+    NSURL *dylibURL = [self nativeBinaryURLForRecord:record];
+    if (!dylibURL) {
+        if (record.errorInfo) {
+            ValencedLog(@"startNative: %@ has no usable native binary: %@", pluginId, record.errorInfo.message);
+            return NO;
+        }
+        ValencedLog(@"startNative: %@ is JS-only (no dist.ios); JS handles it", pluginId);
+        return YES;
+    }
+    if (![[NSFileManager defaultManager] fileExistsAtPath:dylibURL.path]) {
+        ValencedLog(@"startNative: dist.ios.path does not exist for %@: %@", pluginId, record.manifest.distIos);
+        return NO;
     }
     ValencedLog(@"startNative: loading dylib for %@", pluginId);
     LoadedPlugin *loaded = [self loadRecord:record late:YES];

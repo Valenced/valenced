@@ -47,7 +47,7 @@ export default function PluginUninstallConfirmationAlert({
                         <>
                             The built-in version of{' '}
                             <Text
-                                variant="text-md/semibold"
+                                variant="body-md/semibold"
                                 color="text-default"
                             >
                                 {plugin.manifest.name}
@@ -58,7 +58,7 @@ export default function PluginUninstallConfirmationAlert({
                     ) : (
                         <>
                             <Text
-                                variant="text-md/semibold"
+                                variant="body-md/semibold"
                                 color="text-default"
                             >
                                 {plugin.manifest.name}
@@ -73,7 +73,7 @@ export default function PluginUninstallConfirmationAlert({
                 <>
                     {reloadPending && (
                         <Text
-                            variant="text-md/semibold"
+                            variant="body-md/semibold"
                             color="text-feedback-critical"
                         >
                             This plugin is pending a reload. Uninstalling now
@@ -83,7 +83,7 @@ export default function PluginUninstallConfirmationAlert({
                     {dependencies.length > 0 && (
                         <>
                             <Text
-                                variant="text-md/semibold"
+                                variant="body-md/semibold"
                                 color="text-feedback-warning"
                             >
                                 These plugins need {plugin.manifest.name}, so

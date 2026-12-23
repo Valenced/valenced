@@ -17,8 +17,8 @@ android {
         applicationId = "app.valenced.xposed"
         minSdk = libs.versions.minSdk.get().toInt()
         targetSdk = libs.versions.targetSdk.get().toInt()
-        versionCode = 10204
-        versionName = "1.2.4"
+        versionCode = 10403
+        versionName = "1.4.3"
     }
 
     sourceSets {

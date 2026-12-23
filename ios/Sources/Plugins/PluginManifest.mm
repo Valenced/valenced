@@ -23,6 +23,7 @@
                             name:(NSString *)name
                      description:(NSString *)descriptionText
                             author:(NSString *)author
+                      contributors:(NSArray<NSString *> *)contributors
                             icon:(nullable NSString *)icon
                     dependencies:(NSDictionary<NSString *, PluginDependency *> *)dependencies
                          version:(PluginVersion *)version {
@@ -31,6 +32,7 @@
     m->_name = [name copy];
     m->_descriptionText = [descriptionText copy];
     m->_author = [author copy];
+    m->_contributors = [contributors copy];
     m->_icon = [icon copy];
     m->_dependencies = [dependencies copy];
     m->_version = version;
@@ -94,10 +96,23 @@
     }
 
     NSString *distScript = nil;
+    NSString *distIos = nil;
     NSDictionary *dist = parsed[@"dist"];
     if ([dist isKindOfClass:[NSDictionary class]]) {
         id script = dist[@"script"];
         if ([script isKindOfClass:[NSString class]] && ((NSString *) script).length > 0) distScript = script;
+        id ios = dist[@"ios"];
+        if ([ios isKindOfClass:[NSDictionary class]]) {
+            id iosPath = ((NSDictionary *) ios)[@"path"];
+            if ([iosPath isKindOfClass:[NSString class]] && ((NSString *) iosPath).length > 0) distIos = iosPath;
+        }
+    }
+
+    NSMutableArray<NSString *> *contributors = [NSMutableArray array];
+    NSArray *rawContributors =
+        [parsed[@"contributors"] isKindOfClass:[NSArray class]] ? parsed[@"contributors"] : nil;
+    for (id contributor in rawContributors) {
+        if ([contributor isKindOfClass:[NSString class]]) [contributors addObject:contributor];
     }
 
     NSString *icon = [parsed[@"icon"] isKindOfClass:[NSString class]] ? parsed[@"icon"] : nil;
@@ -105,10 +120,12 @@
                                                          name:parsed[@"name"]
                                                   description:parsed[@"description"] ?: @""
                                                          author:parsed[@"author"] ?: @""
+                                                   contributors:contributors
                                                          icon:icon
                                                  dependencies:dependencies
                                                       version:version];
     manifest->_distScript = [distScript copy];
+    manifest->_distIos = [distIos copy];
     return manifest;
 }
 
@@ -128,10 +145,17 @@
         @"name": self.name,
         @"description": self.descriptionText,
         @"author": self.author,
+        @"contributors": self.contributors ?: @[],
         @"version": self.version.stringValue,
         @"dependencies": deps,
     }];
     if (self.icon) dict[@"icon"] = self.icon;
+    if (self.distScript || self.distIos) {
+        NSMutableDictionary *dist = [NSMutableDictionary dictionary];
+        if (self.distScript) dist[@"script"] = self.distScript;
+        if (self.distIos) dist[@"ios"] = @{@"path": self.distIos};
+        dict[@"dist"] = dist;
+    }
     return dict;
 }
 
@@ -141,10 +165,12 @@
     m->_name = [self.name copy];
     m->_descriptionText = [self.descriptionText copy];
     m->_author = [self.author copy];
+    m->_contributors = [self.contributors copy];
     m->_icon = [self.icon copy];
     m->_dependencies = [self.dependencies copy];
     m->_version = self.version;
     m->_distScript = [self.distScript copy];
+    m->_distIos = [self.distIos copy];
     return m;
 }
 

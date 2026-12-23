@@ -1,6 +1,6 @@
 import { onModuleInitialized } from '@valenced/modules/metro/subscriptions'
 import { isModuleInitialized } from '@valenced/modules/metro/utils'
-import { asap, noop } from '@valenced/utils/callback'
+import { asap } from '@valenced/utils/callback'
 import { migrateSkipDefaultOption } from './_compat'
 import { FilterScopes } from './filters'
 import { lookupModule, lookupModules } from './lookup'
@@ -10,13 +10,14 @@ import type { Filter, FilterResult } from './filters'
 import type { LookupModulesOptions } from './lookup'
 import type { WaitForModulesOptions, WaitForModulesResult } from './wait'
 
+// TODO: Remove this along with returnNamespace
 export type GetModulesOptions<ReturnNamespace extends boolean = boolean> =
     WaitForModulesOptions<ReturnNamespace> &
         LookupModulesOptions<ReturnNamespace, true> & {
             /**
              * The maximum number of modules to get.
              *
-             * @default 1
+             * @default Number.POSITIVE_INFINITY
              */
             max?: number
         }
@@ -32,8 +33,8 @@ export type GetModulesUnsubscribeFunction = () => void
 
 /**
  * Get modules matching the filter.
- * If the matching modules are already initialized, the callback will be called immediately.
- * Otherwise, it will be called when the matching modules are initialized.
+ * If the matching modules are already initialized, the callback will be called after an event loop to ensure the unsubscribe function is returned first.
+ * Otherwise, it will be called synchronously when the matching modules are initialized.
  *
  * @param filter The filter to use to find the module.
  * @param options The options to use for the find.
@@ -41,8 +42,9 @@ export type GetModulesUnsubscribeFunction = () => void
  *
  * @example
  * ```ts
- * getModules(withProps<typeof import('react')>('createElement'), React => {
- *   // Immediately called because React is always initialized when plugins are loaded
+ * getModules(withProps<typeof import('react-native')>('AppRegistry'), React => {
+ *   // Called after an event loop because React Native is always initialized when plugins are loaded
+ *   // Already initialized modules will call the callback after an event loop, so that the unsubscribe function can be returned first.
  * })
  *
  * getModules(withProps<typeof import('@shopify/flash-list')>('FlashList'), FlashList => {
@@ -51,7 +53,7 @@ export type GetModulesUnsubscribeFunction = () => void
  *
  * // Get multiple modules matching the filter
  * getModules(withProps<ReactNative.AssetsRegistry>('registerAsset'), AssetsRegistry => {
- *   // Called 2 times, once for each module that matches the filter
+ *   // Called maximum 2 times, once for each module that matches the filter
  * }, { max: 2 })
  * ```
  */
@@ -71,51 +73,67 @@ export function getModules(
     callback: GetModulesCallback<any>,
     options?: GetModulesOptions,
 ) {
-    let max = options?.max ?? 1
+    let max = options?.max ?? Number.POSITIVE_INFINITY
 
     filter = migrateSkipDefaultOption(filter, options)
 
     // Only lookup modules that are already initialized
     const lookupFilter = filter.scope(FilterScopes.Initialized)
 
+    let canceled = false
+
     function handleModule(
         exports: Metro.ModuleExports | undefined,
         id: Metro.ModuleID,
     ) {
         if (isModuleInitialized(id)) {
-            // Run callback at the end of the event loop. This ensures that the noop is returned first.
+            // Run callback at the end of the event loop. This ensures that the `cancel` is returned first.
             // Module is already initialized, there is likely no harm calling the callback late.
             asap(() => {
+                if (canceled) return
                 callback(exports, id)
             })
         } else {
             // Module is not initialized, wait for it to be initialized before calling the callback.
+            // This happens when `{ initialize: false }` is passed to `options`
             onModuleInitialized(id, (_, exports) => {
+                if (canceled) return
                 callback(exports, id)
             })
         }
+    }
+
+    const cancel = () => {
+        canceled = true
+        unsub?.()
     }
 
     if (max === 1) {
         const [exports, id] = lookupModule(lookupFilter, options!)
         if (id !== undefined) {
             handleModule(exports, id)
-            return noop
+            return cancel
         }
     } else
         for (const [exports, id] of lookupModules(lookupFilter, options!)) {
             handleModule(exports, id)
-            if (!--max) return noop
+            if (!--max) return cancel
         }
 
-    const unsub = waitForModules(
+    // Needs to be lexically accessible
+    var unsub = waitForModules(
         filter,
         (exports, id) => {
+            if (canceled) {
+                unsub()
+                return
+            }
+
             if (!--max) unsub()
             callback(exports, id)
         },
         options!,
     )
 
-    return unsub
+    return cancel
 }

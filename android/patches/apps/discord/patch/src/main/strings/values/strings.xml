@@ -1,0 +1,28 @@
+<resources>
+    <string name="change_app_name">Change app name</string>
+    <string name="change_app_name_description">Shows Discord under another name in the launcher and in Android\'s settings.</string>
+    <string name="app_name_option_title">App name</string>
+    <string name="app_name_option_description">The name the launcher shows.</string>
+
+    <string name="enable_debugging">Enable debugging</string>
+    <string name="enable_debugging_description">Marks Discord debuggable, so adb can run-as it and attach debuggers without root.</string>
+
+    <string name="change_package_name">Change package name</string>
+    <string name="change_package_name_description">Installs Discord under its own package name, so it runs alongside the original.</string>
+    <string name="package_name_option_title">Package name</string>
+    <string name="package_name_option_description">The package name to install Discord under.</string>
+
+    <string name="valenced_icon">Valenced icon</string>
+    <string name="valenced_icon_description">Puts Discord\'s launcher icon on a color, Valenced\'s cyan by default, or replaces it with an image.</string>
+    <string name="icon_option_title">Custom icon</string>
+    <string name="icon_option_description">The image to use as the launcher icon.</string>
+    <string name="background_option_title">Background color</string>
+    <string name="background_option_description">The color behind Discord\'s logo, such as #37EBFF.</string>
+    <string name="foreground_option_title">Logo color</string>
+    <string name="foreground_option_description">The color of Discord\'s logo, such as #000000.</string>
+
+    <string name="valenced">Valenced</string>
+    <string name="valenced_description">Loads Valenced and its plugins into Discord.</string>
+    <string name="module_option_title">Valenced Xposed module</string>
+    <string name="module_option_description">The Valenced Xposed module APK to load.</string>
+</resources>

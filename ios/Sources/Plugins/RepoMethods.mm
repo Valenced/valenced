@@ -1,5 +1,6 @@
 #import "Plugins/RepoStore.h"
 #import "Plugins/SourcesStore.h"
+#import "Plugins/PluginVersion.h"
 #import "Plugins/RepoIndex.h"
 #import "Plugins/PluginLoader.h"
 #import "Plugins/PluginManifest.h"
@@ -21,6 +22,20 @@ static NSDictionary *internalRepoJSPayload(void) {
     };
 }
 
+static NSArray<NSString *> *newestFirst(NSArray<NSString *> *versions) {
+    NSMutableArray<NSString *> *sorted = [versions mutableCopy];
+    [sorted sortUsingComparator:^NSComparisonResult(NSString *a, NSString *b) {
+        PluginVersion *versionA = [PluginVersion versionFromString:a error:NULL];
+        PluginVersion *versionB = [PluginVersion versionFromString:b error:NULL];
+        if (!versionA) return versionB ? NSOrderedDescending : NSOrderedSame;
+        if (!versionB) return NSOrderedAscending;
+        NSComparisonResult order = [versionA compare:versionB];
+        if (order == NSOrderedSame) return NSOrderedSame;
+        return order == NSOrderedAscending ? NSOrderedDescending : NSOrderedAscending;
+    }];
+    return sorted;
+}
+
 static NSArray *internalRepoPluginsJSPayload(void) {
     PluginLoader *loader = [PluginLoader sharedLoader];
     NSMutableArray *result = [NSMutableArray array];
@@ -40,8 +55,10 @@ static NSArray *internalRepoPluginsJSPayload(void) {
             @"name": record.manifest.name,
             @"description": record.manifest.descriptionText,
             @"author": record.manifest.author,
+            @"contributors": record.manifest.contributors ?: @[],
             @"icon": record.manifest.icon ?: [NSNull null],
             @"channels": @{REPO_CHANNEL_LATEST: version},
+            @"order": @[version],
             @"versions": @{version: @{
                 @"url": [NSNull null],
                 @"sha256": [NSNull null],
@@ -179,8 +196,10 @@ extern "C" void RegisterRepoMethods(void) {
                 @"name": plugin.name,
                 @"description": plugin.descriptionText,
                 @"author": plugin.author,
+                @"contributors": plugin.contributors ?: @[],
                 @"icon": plugin.icon ?: [NSNull null],
                 @"channels": plugin.channels ?: @{},
+                @"order": newestFirst(plugin.versions.allKeys ?: @[]),
                 @"versions": versions,
             }];
         }
