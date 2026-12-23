@@ -917,7 +917,12 @@ NSString *PluginErrorCodeString(PluginErrorCode code) {
 
     id<Plugin> plugin = nil;
 
+#ifdef VALENCED_FORCE_SHELLED
+    ValencedLog(@"startNative: forcing Shelled runtime for %@", record.manifest.id);
+    void *handle = NULL;
+#else
     void *handle = dlopen(dylibURL.path.UTF8String, RTLD_NOW);
+#endif
     if (handle) {
         void *symbol = dlsym(handle, "ValencedPluginMain");
         if (!symbol) {
@@ -936,11 +941,18 @@ NSString *PluginErrorCodeString(PluginErrorCode code) {
             return nil;
         }
     } else {
+#ifndef VALENCED_FORCE_SHELLED
         NSString *dlopenError = [NSString stringWithUTF8String:dlerror()] ?: @"dlopen failed";
+#endif
         ValencedShelledAPI shelled = {0};
         if (!LoadValencedShelledAPI(&shelled)) {
+#ifdef VALENCED_FORCE_SHELLED
+            ValencedLog(@"startNative: ShelledRuntime unavailable for %@ (forced)", record.manifest.id);
+            record.errorInfo = [PluginErrorInfo errorWithCode:PluginErrorLoadFailed message:@"ShelledRuntime unavailable" stack:nil];
+#else
             ValencedLog(@"startNative: dlopen failed for %@: %@ (ShelledRuntime unavailable)", record.manifest.id, dlopenError);
             record.errorInfo = [PluginErrorInfo errorWithCode:PluginErrorLoadFailed message:dlopenError stack:nil];
+#endif
             return nil;
         }
         void *interp = shelled.defaultInterpreter();

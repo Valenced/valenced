@@ -19,6 +19,11 @@ dependencies.add(bundleScope.name, dependencies.project(":bundle", "releaseBundl
 val bundleFiles = configurations.resolvable("releaseBundleFiles") { extendsFrom(bundleScope.get()) }
 val bundleDir: FileCollection = files(bundleFiles)
 
+val forceShelled = providers.gradleProperty("valencedForceShelled")
+    .orElse(providers.environmentVariable("VALENCED_FORCE_SHELLED"))
+    .map { it.isNotEmpty() && it != "0" && !it.equals("false", ignoreCase = true) }
+    .orElse(false)
+
 val packageTweak = tasks.register<Exec>("packageTweak") {
     group = "build"
     description = "Builds the ValencedTweak deb with Theos."
@@ -27,7 +32,11 @@ val packageTweak = tasks.register<Exec>("packageTweak") {
     commandLine("make", "package")
     environment("THEOS", theosDir.get())
     inputs.files(bundleDir)
-    doFirst { environment("VALENCED_BUNDLE_DIR", bundleDir.singleFile.absolutePath) }
+    inputs.property("forceShelled", forceShelled)
+    doFirst {
+        environment("VALENCED_BUNDLE_DIR", bundleDir.singleFile.absolutePath)
+        if (forceShelled.get()) environment("VALENCED_FORCE_SHELLED", "1")
+    }
     if (isMacHost) {
         dependsOn(":core:linkDebugFrameworkIosArm64")
         environment("VALENCED_CORE_FW", coreFrameworkDir.asFile.absolutePath)
