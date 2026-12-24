@@ -16,6 +16,7 @@ static id ParseJSONObjectOrEmpty(NSString *json) {
 }
 
 #include <dlfcn.h>
+#include <limits.h>
 #include <stdlib.h>
 #import <CommonCrypto/CommonDigest.h>
 #import <UIKit/UIKit.h>
@@ -879,11 +880,27 @@ NSString *PluginErrorCodeString(PluginErrorCode code) {
     return [NSURL fileURLWithPath:path];
 }
 
+static BOOL VTHImagePathMatches(const char *imageName, const char *raw, const char *resolved) {
+    if (!imageName) return NO;
+    if (strcmp(imageName, raw) == 0) return YES;
+    if (resolved[0] && strcmp(imageName, resolved) == 0) return YES;
+    if (strncmp(imageName, "/private", 8) == 0) {
+        const char *stripped = imageName + 8;
+        if (strcmp(stripped, raw) == 0 || (resolved[0] && strcmp(stripped, resolved) == 0)) return YES;
+    }
+    if (strncmp(raw, "/private", 8) == 0) {
+        if (strcmp(imageName, raw + 8) == 0) return YES;
+    }
+    return NO;
+}
+
 - (NSDictionary<NSString *, Class> *)classesInImageAtPath:(NSString *)path {
     NSMutableDictionary<NSString *, Class> *classes = [NSMutableDictionary dictionary];
     if (!path) return classes;
 
-    NSString *resolvedPath = [path stringByResolvingSymlinksInPath];
+    const char *raw = path.fileSystemRepresentation;
+    char resolved[PATH_MAX];
+    if (!realpath(raw, resolved)) resolved[0] = '\0';
     int count = objc_getClassList(NULL, 0);
     if (count <= 0) return classes;
 
@@ -892,10 +909,9 @@ NSString *PluginErrorCodeString(PluginErrorCode code) {
     count = objc_getClassList(list, count);
     for (int i = 0; i < count; i++) {
         const char *imageName = class_getImageName(list[i]);
-        if (!imageName) continue;
-        NSString *imagePath = [[NSString stringWithUTF8String:imageName] stringByResolvingSymlinksInPath];
-        if ([imagePath isEqualToString:resolvedPath]) {
-            classes[NSStringFromClass(list[i])] = list[i];
+        if (VTHImagePathMatches(imageName, raw, resolved)) {
+            NSString *name = NSStringFromClass(list[i]);
+            if (name) classes[name] = list[i];
         }
     }
     free(list);
@@ -916,6 +932,7 @@ NSString *PluginErrorCodeString(PluginErrorCode code) {
     }
 
     id<Plugin> plugin = nil;
+    BOOL loadedViaShelled = NO;
 
 #ifdef VALENCED_FORCE_SHELLED
     ValencedLog(@"startNative: forcing Shelled runtime for %@", record.manifest.id);
@@ -961,6 +978,7 @@ NSString *PluginErrorCodeString(PluginErrorCode code) {
             record.errorInfo = [PluginErrorInfo errorWithCode:PluginErrorLoadFailed message:@"Shelled interpreter unavailable" stack:nil];
             return nil;
         }
+        loadedViaShelled = YES;
         uint64_t imageHandle = shelled.dlopen(interp, dylibURL.path.UTF8String, RTLD_NOW);
         if (imageHandle == 0) {
             const char *err = shelled.lastError(interp);
@@ -993,14 +1011,15 @@ NSString *PluginErrorCodeString(PluginErrorCode code) {
             return nil;
         }
     }
-    [_loadedDylibs addObject:record.manifest.id];
-
     if (!plugin) {
         ValencedLog(@"Ignoring native binary for %@: native plugins are debug-only", record.manifest.id);
         return nil;
     }
+    [_loadedDylibs addObject:record.manifest.id];
 
-    NSDictionary<NSString *, Class> *ownClasses = [self classesInImageAtPath:dylibURL.path];
+    NSDictionary<NSString *, Class> *ownClasses = loadedViaShelled
+        ? @{}
+        : [self classesInImageAtPath:dylibURL.path];
     for (NSString *otherId in _pluginClasses) {
         for (NSString *name in ownClasses) {
             if (_pluginClasses[otherId][name]) {
