@@ -7,6 +7,7 @@ import {
     refreshSettings,
     registerSettingsItem,
 } from '@valenced/discord/modules/settings'
+import { ReactNativeSafeAreaContext } from '@valenced/externals/react-native-safe-area-context'
 import {
     isPluginErrored,
     isPluginPendingReload,
@@ -60,7 +61,14 @@ pEmitter.on('statusUpdate', plugin => {
                     })
             }, [])
 
-            return <Component api={api} />
+            return (
+                <ReactNativeSafeAreaContext.SafeAreaView
+                    edges={['bottom']}
+                    style={{ flex: 1 }}
+                >
+                    <Component api={api} />
+                </ReactNativeSafeAreaContext.SafeAreaView>
+            )
         }
 
         api.cleanup(
