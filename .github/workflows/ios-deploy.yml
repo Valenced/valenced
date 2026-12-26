@@ -46,7 +46,6 @@ jobs:
     timeout-minutes: 60
     outputs:
       deb: ${{ steps.meta.outputs.deb }}
-      app_name: ${{ steps.meta.outputs.app_name }}
     steps:
       - name: Checkout code
         uses: actions/checkout@v7
@@ -92,10 +91,7 @@ jobs:
       - name: Read package metadata
         id: meta
         run: |
-          {
-            echo "deb=$(basename "$(find ios/packages -name '*-arm64.deb' | head -n 1)")"
-            echo "app_name=$(sed -n 's/^Name: *//p' ios/control)"
-          } >> "$GITHUB_OUTPUT"
+          echo "deb=$(basename "$(find ios/packages -name '*-arm64.deb' | head -n 1)")" >> "$GITHUB_OUTPUT"
 
       - name: Upload deb
         uses: actions/upload-artifact@v7
@@ -163,7 +159,7 @@ jobs:
       - name: Download Discord IPA
         env:
           IPA_URL: ${{ inputs.ipa_url }}
-        run: curl --fail --location --retry 3 --output Discord.ipa "$IPA_URL"
+        run: curl --fail --location --retry 3 --output discord-input.ipa "$IPA_URL"
 
       - name: Download build artifacts
         uses: actions/download-artifact@v8
@@ -171,22 +167,21 @@ jobs:
           path: artifacts
 
       - name: Patch IPA
-        env:
-          APP_NAME: ${{ needs.build-tweak.outputs.app_name }}
         run: |
           set -euo pipefail
           tar -xzf artifacts/appex/OpenInDiscord-appex.tar.gz -C artifacts/appex
           "$RUNNER_TEMP/shelled/shelled-linux" \
-            --ipa Discord.ipa \
+            --ipa discord-input.ipa \
             --deb artifacts/deb/*-arm64.deb \
             --extension artifacts/appex/OpenInDiscord.appex \
-            --out "$APP_NAME.ipa"
+            --display-name Discord \
+            --out Valenced.ipa
 
       - name: Upload IPA
         uses: actions/upload-artifact@v7
         with:
           name: ipa
-          path: ${{ needs.build-tweak.outputs.app_name }}.ipa
+          path: Valenced.ipa
           if-no-files-found: error
 
   release:
@@ -206,7 +201,7 @@ jobs:
       - name: Read Discord version
         id: discord
         env:
-          IPA: ${{ needs.build-tweak.outputs.app_name }}.ipa
+          IPA: Valenced.ipa
           IS_TESTFLIGHT: ${{ inputs.is_testflight }}
         run: |
           python3 - "$IPA" "$IS_TESTFLIGHT" <<'EOF' >> "$GITHUB_OUTPUT"
@@ -232,7 +227,7 @@ jobs:
           tag_name: v${{ steps.discord.outputs.version }}
           files: |
             ${{ needs.build-tweak.outputs.deb }}
-            ${{ needs.build-tweak.outputs.app_name }}.ipa
+            Valenced.ipa
           generate_release_notes: true
           prerelease: ${{ inputs.is_testflight }}
           fail_on_unmatched_files: true
