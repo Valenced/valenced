@@ -36,6 +36,7 @@ export default function hermesSwcPlugin(): RolldownPlugin {
                             // Async functions are supported, only async arrow functions aren't
                             // Source: https://github.com/facebook/hermes/issues/1395
                             'transform-async-to-generator',
+                            'transform-destructuring',
                             'transform-exponentiation-operator',
                             'transform-logical-assignment-operators',
                             'transform-nullish-coalescing-operator',
