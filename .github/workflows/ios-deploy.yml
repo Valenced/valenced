@@ -42,7 +42,7 @@ env:
 jobs:
   build-tweak:
     name: Build tweak
-    runs-on: macos-15
+    runs-on: ubuntu-latest
     timeout-minutes: 60
     outputs:
       deb: ${{ steps.meta.outputs.deb }}
@@ -86,7 +86,7 @@ jobs:
           deno-version-file: bundle/.dvmrc
 
       - name: Build tweak
-        run: PATH="$(brew --prefix make)/libexec/gnubin:$PATH" ./gradlew :ios:packageTweak
+        run: ./gradlew :ios:packageTweak
 
       - name: Read package metadata
         id: meta
@@ -103,7 +103,7 @@ jobs:
   build-extension:
     name: Build OpenInDiscord extension
     if: inputs.caller_workflow != 'ci'
-    runs-on: macos-15
+    runs-on: macos-26
     timeout-minutes: 30
     steps:
       - name: Checkout OpenInDiscord
