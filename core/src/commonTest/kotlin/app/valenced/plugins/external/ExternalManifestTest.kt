@@ -1,5 +1,6 @@
 package app.valenced.plugins.external
 
+import app.valenced.core.ValencedJson
 import app.valenced.plugins.API_DEPENDENCY_ID
 import app.valenced.plugins.DISCORD_DEPENDENCY_ID
 import kotlin.test.Test
@@ -45,6 +46,33 @@ class ExternalManifestTest {
                 ),
             ).validate()
         }
+    }
+
+    @Test
+    fun `dist ios path survives a round trip`() {
+        val parsed = ValencedJson.decodeFromString<ExternalManifest>(
+            """
+            {
+                "format": 1,
+                "id": "a.b",
+                "name": "A",
+                "version": "1.0.0",
+                "dependencies": {
+                    "valenced.api": { "version": "*" },
+                    "discord": { "version": "*" }
+                },
+                "dist": {
+                    "script": "index.js",
+                    "ios": { "path": "plugin.dylib" }
+                }
+            }
+            """.trimIndent(),
+        )
+
+        parsed.validate()
+        assertEquals("plugin.dylib", parsed.dist?.ios?.path)
+        assertEquals("index.js", parsed.dist?.script)
+        assertNull(parsed.dist?.android)
     }
 
     @Test

@@ -12,6 +12,7 @@ export THEOS
 include $(THEOS)/makefiles/common.mk
 
 TWEAK_NAME = ValencedTweak
+ValencedTweak_LOGOS_DEFAULT_GENERATOR = libhooker
 
 ValencedTweak_FILES = $(wildcard Sources/*.x Sources/*.xm Sources/*.m Sources/*.mm Sources/**/*.x Sources/**/*.xm Sources/**/*.m Sources/**/*.mm)
 ValencedTweak_CFLAGS = -fobjc-arc -DPACKAGE_VERSION='@"$(THEOS_PACKAGE_BASE_VERSION)"' -DVERSION_CODE='@"$(VERSION_CODE)"' -I$(THEOS_PROJECT_DIR)/Headers
@@ -19,10 +20,15 @@ ValencedTweak_CCFLAGS = -std=c++17 -Wno-c++11-narrowing -I$(THEOS_PROJECT_DIR)/H
 ValencedTweak_FRAMEWORKS = Foundation UIKit CoreGraphics CoreText CoreFoundation UniformTypeIdentifiers
 ValencedTweak_LDFLAGS = -undefined dynamic_lookup -lz
 
-ifneq ($(VALENCED_CORE_LIB),)
+ifneq ($(filter-out 0 false,$(VALENCED_FORCE_SHELLED)),)
+ValencedTweak_CFLAGS += -DVALENCED_FORCE_SHELLED
+ValencedTweak_CCFLAGS += -DVALENCED_FORCE_SHELLED
+endif
+
 ValencedTweak_LDFLAGS += -Wl,-force_load,$(VALENCED_CORE_LIB)
-else
-ValencedTweak_LDFLAGS += -Wl,-force_load,$(VALENCED_CORE_FW)/ValencedCore
+ifeq ($(shell uname -s),Darwin)
+# Drop unused Kotlin/Native bindings to SDK symbols the tweak doesn't link.
+ValencedTweak_LDFLAGS += -Wl,-dead_strip
 endif
 
 ifneq ($(VALENCED_BUNDLE_DIR),)

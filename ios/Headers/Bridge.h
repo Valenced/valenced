@@ -16,6 +16,12 @@ typedef NSDictionary * _Nonnull (^ _Nonnull BridgeHandler)(NSArray * _Nonnull ar
 
 NSMutableDictionary<NSString *, BridgeHandler> *bridgeHandlers(void);
 
+/** Handler for [RegisterNativeMethod]. Return any JSON-shaped value; `nil` becomes `null`. */
+typedef id _Nullable (^NativeMethodHandler)(NSArray *_Nonnull args);
+
+void RegisterNativeMethod(NSString *name, NativeMethodHandler handler);
+void UnregisterNativeMethod(NSString *name);
+
 void RegisterBridgeMethods(void);
 
 // ValencedBridge.callJSMethod

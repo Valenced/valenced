@@ -15,7 +15,7 @@ export default function RepoRemoveConfirmationAlert({
             title="Remove repository?"
             content={
                 <Text color="text-default">
-                    <Text variant="text-md/semibold" color="text-default">
+                    <Text variant="body-md/semibold" color="text-default">
                         {repo.name ?? repo.url}
                     </Text>{' '}
                     will be removed.

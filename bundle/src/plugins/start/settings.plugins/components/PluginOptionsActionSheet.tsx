@@ -362,7 +362,7 @@ function AllowUpdatesRow({
                 allowUpdates ? undefined : (
                     <Text
                         color="text-feedback-critical"
-                        variant="text-xs/medium"
+                        variant="body-xs/medium"
                     >
                         Other plugins won't be able to update if they need a
                         newer version of {plugin.manifest.name}

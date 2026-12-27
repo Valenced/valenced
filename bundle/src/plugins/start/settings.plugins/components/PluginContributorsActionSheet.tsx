@@ -96,7 +96,7 @@ function ContributorsSheetTitle({ title }: { title: string }) {
     return (
         <View style={styles_.header}>
             <Text
-                variant="redesign/heading-18/bold"
+                variant="heading-lg/semibold"
                 color="mobile-text-heading-primary"
                 accessibilityRole="header"
             >
@@ -128,7 +128,7 @@ function ContributorEntries({
                     links={links}
                 />
             ) : (
-                <Text variant="text-md/medium" color="text-muted">
+                <Text variant="body-md/medium" color="text-muted">
                     No contact information.
                 </Text>
             )}

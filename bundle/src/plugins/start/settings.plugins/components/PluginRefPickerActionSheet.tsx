@@ -205,7 +205,7 @@ function RefPage({ children, empty }: { children?: ReactNode; empty: string }) {
             ]}
         >
             {children || (
-                <Text variant="text-md/medium" color="text-muted">
+                <Text variant="body-md/medium" color="text-muted">
                     {empty}
                 </Text>
             )}

@@ -25,6 +25,7 @@ NS_ASSUME_NONNULL_BEGIN
 @property (nonatomic, copy) NSDictionary<NSString *, PluginDependency *> *dependencies;
 @property (nonatomic, strong) PluginVersion *version;
 @property (nonatomic, copy, nullable) NSString *distScript;
+@property (nonatomic, copy, nullable) NSString *distIos;
 
 + (instancetype)manifestWithId:(NSString *)id
                           name:(NSString *)name

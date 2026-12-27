@@ -158,7 +158,7 @@ export function PluginFileInstallConfirmAlert({
             extraContent={
                 replaces != null && (
                     <Text
-                        variant="text-md/medium"
+                        variant="body-md/medium"
                         color="text-feedback-warning"
                     >
                         This replaces the installed version {replaces}. The

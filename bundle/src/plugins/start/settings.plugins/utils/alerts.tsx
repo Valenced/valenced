@@ -157,7 +157,7 @@ export function showPluginHasDependentsAlert(
             content={
                 <Text color="text-default">
                     Other plugins are currently using{' '}
-                    <Text variant="text-md/semibold" color="text-default">
+                    <Text variant="body-md/semibold" color="text-default">
                         {plugin.manifest.name}
                     </Text>
                     .{'\n'}
@@ -189,7 +189,7 @@ export function showPluginUnusedDependenciesAlert(
             content={
                 <Text color="text-default">
                     These plugins were enabled for{' '}
-                    <Text variant="text-md/semibold" color="text-default">
+                    <Text variant="body-md/semibold" color="text-default">
                         {plugin.manifest.name}
                     </Text>
                     , and no other plugin uses them now. Select which plugins to
@@ -219,7 +219,7 @@ export function showPluginRelinkAlert(
             content={
                 <Text color="text-default">
                     These plugins started while{' '}
-                    <Text variant="text-md/semibold" color="text-default">
+                    <Text variant="body-md/semibold" color="text-default">
                         {plugin.manifest.name}
                     </Text>{' '}
                     was unavailable. You may receive new features if you restart

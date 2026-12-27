@@ -5,12 +5,28 @@ on:
     inputs:
       versionName:
         description: Version name (e.g. 1.0.0), also used as the release tag
-        required: true
+        required: false
         type: string
       versionCode:
         description: Version code (e.g. 1000)
-        required: true
+        required: false
         type: number
+      ipa_url:
+        description: "iOS only: direct link to the decrypted IPA"
+        required: false
+        type: string
+      is_testflight:
+        description: "iOS only: TestFlight build"
+        required: false
+        type: boolean
+        default: false
+      ios_release:
+        description: "iOS only: create a GitHub release for the patched IPA"
+        required: false
+        type: boolean
+        default: true
+  repository_dispatch:
+    types: [ipa-update]
 
 concurrency:
   group: ${{ github.workflow }}
@@ -28,6 +44,7 @@ env:
 jobs:
   release:
     name: Build & release
+    if: github.event_name == 'workflow_dispatch' && inputs.versionName != ''
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
@@ -226,3 +243,200 @@ jobs:
 
       - name: Publish types
         run: git -C "$RUNNER_TEMP/types" push origin HEAD "refs/tags/$VERSION_NAME"
+
+  build-tweak:
+    name: Build tweak
+    if: github.event_name == 'repository_dispatch' || inputs.ipa_url != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    outputs:
+      deb: ${{ steps.meta.outputs.deb }}
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+        with:
+          submodules: true
+
+      - name: Resolve Theos revision
+        id: theos
+        run: |
+          echo "revision=$(git ls-remote https://github.com/theos/theos HEAD | cut -f 1)-$(git ls-remote https://github.com/theos/sdks HEAD | cut -f 1)" >> "$GITHUB_OUTPUT"
+
+      - name: Cache Theos
+        uses: actions/cache@v6
+        with:
+          path: ${{ github.workspace }}/theos
+          key: ${{ runner.os }}-${{ steps.theos.outputs.revision }}
+
+      - name: Install Theos
+        uses: Randomblock1/theos-action@v1
+
+      - name: Setup Java
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: ${{ env.JAVA_VERSION }}
+          cache: gradle
+
+      - name: Cache Kotlin/Native
+        uses: actions/cache@v6
+        with:
+          path: ~/.konan
+          key: ${{ runner.os }}-konan-${{ hashFiles('gradle/libs.versions.toml') }}
+          restore-keys: ${{ runner.os }}-konan-
+
+      - name: Setup Deno
+        uses: denoland/setup-deno@v2
+        with:
+          deno-version-file: bundle/.dvmrc
+
+      - name: Build tweak
+        run: ./gradlew :ios:packageTweak
+
+      - name: Read package metadata
+        id: meta
+        run: |
+          echo "deb=$(basename "$(find ios/packages -name '*-arm64.deb' | head -n 1)")" >> "$GITHUB_OUTPUT"
+
+      - name: Upload deb
+        uses: actions/upload-artifact@v7
+        with:
+          name: deb
+          path: ios/packages/*-arm64.deb
+          if-no-files-found: error
+
+  build-extension:
+    name: Build OpenInDiscord extension
+    if: github.event_name == 'repository_dispatch' || inputs.ipa_url != ''
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - name: Checkout OpenInDiscord
+        uses: actions/checkout@v7
+        with:
+          repository: castdrian/OpenInDiscord
+          path: OpenInDiscord
+
+      - name: Build extension
+        working-directory: OpenInDiscord
+        shell: bash
+        run: |
+          xcodebuild build \
+            -target "OpenInDiscord Extension" \
+            -configuration Release \
+            -sdk iphoneos \
+            CONFIGURATION_BUILD_DIR=build \
+            PRODUCT_NAME=OpenInDiscord \
+            PRODUCT_BUNDLE_IDENTIFIER=com.hammerandchisel.discord.OpenInDiscord \
+            PRODUCT_MODULE_NAME=OpenInDiscordExt \
+            SKIP_INSTALL=NO \
+            DEVELOPMENT_TEAM= \
+            CODE_SIGN_IDENTITY= \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGNING_ALLOWED=NO \
+            ONLY_ACTIVE_ARCH=NO | xcbeautify
+          tar -czf OpenInDiscord-appex.tar.gz -C build OpenInDiscord.appex
+
+      - name: Upload extension
+        uses: actions/upload-artifact@v7
+        with:
+          name: appex
+          path: OpenInDiscord/OpenInDiscord-appex.tar.gz
+          if-no-files-found: error
+
+  patch-ipa:
+    name: Patch IPA with Shelled
+    if: github.event_name == 'repository_dispatch' || inputs.ipa_url != ''
+    needs: [build-tweak, build-extension]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      SHELLED_REPO: c0c0b01/shelled
+      IPA_URL: ${{ github.event_name == 'repository_dispatch' && github.event.client_payload.ipa_url || inputs.ipa_url }}
+    steps:
+      - name: Download Shelled
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/shelled"
+          curl --fail --location --retry 3 \
+            --output "$RUNNER_TEMP/shelled/shelled-linux" \
+            "https://github.com/$SHELLED_REPO/releases/latest/download/shelled-linux" \
+            || { echo "::error::No stable Shelled release with a shelled-linux asset found in $SHELLED_REPO"; exit 1; }
+          chmod +x "$RUNNER_TEMP/shelled/shelled-linux"
+
+      - name: Download Discord IPA
+        run: curl --fail --location --retry 3 --output discord-input.ipa "$IPA_URL"
+
+      - name: Download build artifacts
+        uses: actions/download-artifact@v8
+        with:
+          path: artifacts
+
+      - name: Patch IPA
+        run: |
+          set -euo pipefail
+          tar -xzf artifacts/appex/OpenInDiscord-appex.tar.gz -C artifacts/appex
+          "$RUNNER_TEMP/shelled/shelled-linux" \
+            --ipa discord-input.ipa \
+            --deb artifacts/deb/*-arm64.deb \
+            --extension artifacts/appex/OpenInDiscord.appex \
+            --display-name Discord \
+            --out Valenced.ipa
+
+      - name: Upload IPA
+        uses: actions/upload-artifact@v7
+        with:
+          name: ipa
+          path: Valenced.ipa
+          if-no-files-found: error
+
+  release-ios:
+    name: Release iOS
+    if: >-
+      (github.event_name == 'repository_dispatch' || inputs.ipa_url != '') &&
+      (github.event_name == 'repository_dispatch' || inputs.ios_release)
+    needs: [build-tweak, patch-ipa]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    env:
+      IS_TESTFLIGHT: ${{ github.event_name == 'repository_dispatch' && github.event.client_payload.is_testflight || inputs.is_testflight }}
+    steps:
+      - name: Download build artifacts
+        uses: actions/download-artifact@v8
+        with:
+          merge-multiple: true
+
+      - name: Read Discord version
+        id: discord
+        env:
+          IPA: Valenced.ipa
+        run: |
+          python3 - "$IPA" "$IS_TESTFLIGHT" <<'EOF' >> "$GITHUB_OUTPUT"
+          import plistlib
+          import sys
+          import zipfile
+
+          with zipfile.ZipFile(sys.argv[1]) as ipa:
+              # Payload/<App>.app/Info.plist, not the Info.plist of an embedded extension or framework.
+              name = next(n for n in ipa.namelist() if n.count("/") == 2 and n.endswith(".app/Info.plist"))
+              info = plistlib.loads(ipa.read(name))
+
+          version = info["CFBundleShortVersionString"]
+          if sys.argv[2] == "true":
+              version += "_" + info["CFBundleVersion"]
+          print(f"version={version}")
+          EOF
+
+      - name: Create GitHub release
+        id: release
+        uses: softprops/action-gh-release@v3
+        with:
+          tag_name: v${{ steps.discord.outputs.version }}
+          files: |
+            ${{ needs.build-tweak.outputs.deb }}
+            Valenced.ipa
+          generate_release_notes: true
+          prerelease: ${{ env.IS_TESTFLIGHT == 'true' }}
+          fail_on_unmatched_files: true

@@ -168,7 +168,7 @@ function BrowseFloatingActionButton({
 }
 
 const ShieldIcon = getAssetByName('ShieldIcon')!
-const RecoveryBannerTitleVariant = 'text-md/semibold'
+const RecoveryBannerTitleVariant = 'body-md/semibold'
 
 const useRecoveryBannerStyles = Design.createStyles({
     icon: {
@@ -195,7 +195,7 @@ function RecoveryModeBanner() {
                         Recovery Mode
                     </Text>
                 </Stack>
-                <Text variant="text-sm/medium">
+                <Text variant="body-sm/medium">
                     You are now running with default plugins. Additional plugins
                     can't be started in Recovery Mode.{'\n\n'}
                     Disable or uninstall plugins that might be causing issues,
@@ -251,7 +251,7 @@ function PendingReloadBanner() {
                         Reload to apply changes
                     </Text>
                 </Stack>
-                <Text variant="text-sm/medium">
+                <Text variant="body-sm/medium">
                     {parts.join(' and ')} will apply after a reload.
                 </Text>
                 <Design.Button

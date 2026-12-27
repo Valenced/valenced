@@ -16,10 +16,33 @@ static id ParseJSONObjectOrEmpty(NSString *json) {
 }
 
 #include <dlfcn.h>
+#include <limits.h>
+#include <stdlib.h>
 #import <CommonCrypto/CommonDigest.h>
 #import <UIKit/UIKit.h>
+#import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
 #include <objc/message.h>
 #import <objc/runtime.h>
+#include "shelled.h"
+
+typedef struct {
+    void *(*defaultInterpreter)(void);
+    uint64_t (*dlopen)(void *, const char *, uint64_t);
+    uint64_t (*dlsymExport)(void *, int, const char *);
+    int (*callExport)(void *, int, const char *, const uint64_t *, size_t, uint64_t *);
+    int (*dlclose)(void *, uint64_t);
+    const char *(*lastError)(void *);
+} ValencedShelledAPI;
+
+static BOOL LoadValencedShelledAPI(ValencedShelledAPI *api) {
+    api->defaultInterpreter = (void *(*)(void))dlsym(RTLD_DEFAULT, "shelled_default_interpreter");
+    api->dlopen = (uint64_t (*)(void *, const char *, uint64_t))dlsym(RTLD_DEFAULT, "shelled_dlopen");
+    api->dlsymExport = (uint64_t (*)(void *, int, const char *))dlsym(RTLD_DEFAULT, "shelled_dlsym_export");
+    api->callExport = (int (*)(void *, int, const char *, const uint64_t *, size_t, uint64_t *))dlsym(RTLD_DEFAULT, "shelled_call_export");
+    api->dlclose = (int (*)(void *, uint64_t))dlsym(RTLD_DEFAULT, "shelled_dlclose");
+    api->lastError = (const char *(*)(void *))dlsym(RTLD_DEFAULT, "shelled_last_error");
+    return api->defaultInterpreter && api->dlopen && api->dlsymExport && api->callExport && api->lastError;
+}
 
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Wincomplete-implementation"
@@ -328,6 +351,7 @@ NSString *PluginErrorCodeString(PluginErrorCode code) {
     NSMutableDictionary<NSString *, NSString *> *_pendingUpdates;
     NSMutableSet<NSString *> *_loadedDylibs;
     NSMutableDictionary<NSString *, LoadedPlugin *> *_loaded;
+    NSMutableDictionary<NSString *, NSDictionary<NSString *, Class> *> *_pluginClasses;
 }
 @end
 
@@ -347,6 +371,7 @@ NSString *PluginErrorCodeString(PluginErrorCode code) {
     _pendingUpdates = [NSMutableDictionary dictionary];
     _loadedDylibs = [NSMutableSet set];
     _loaded = [NSMutableDictionary dictionary];
+    _pluginClasses = [NSMutableDictionary dictionary];
     return self;
 }
 
@@ -393,6 +418,7 @@ NSString *PluginErrorCodeString(PluginErrorCode code) {
     [_failureRecords removeObjectForKey:pluginId];
     [_pendingUpdates removeObjectForKey:pluginId];
     [_loadedDylibs removeObject:pluginId];
+    [_pluginClasses removeObjectForKey:pluginId];
 }
 
 - (NSDictionary<NSString *, PluginManifest *> *)knownManifests {
@@ -837,53 +863,190 @@ NSString *PluginErrorCodeString(PluginErrorCode code) {
     return record;
 }
 
+/** Resolves the native binary for a record from `dist.ios.path`. `nil` when the plugin declares none. */
+- (nullable NSURL *)nativeBinaryURLForRecord:(PluginRecord *)record {
+    if (!record.bundlePath || record.manifest.distIos.length == 0) return nil;
+
+    NSString *relative = record.manifest.distIos;
+    NSString *path = [record.bundlePath stringByAppendingPathComponent:relative];
+
+    NSString *canonDir = [[record.bundlePath stringByResolvingSymlinksInPath] stringByAppendingString:@"/"];
+    NSString *canonPath = [path stringByResolvingSymlinksInPath];
+    if (![canonPath hasPrefix:canonDir]) {
+        record.errorInfo = [PluginErrorInfo errorWithCode:PluginErrorLoadFailed
+                                                  message:[NSString stringWithFormat:@"dist.ios.path escapes plugin directory: %@", relative]
+                                                   stack:nil];
+        return nil;
+    }
+    return [NSURL fileURLWithPath:path];
+}
+
+static BOOL VTHImagePathMatches(const char *imageName, const char *raw, const char *resolved) {
+    if (!imageName) return NO;
+    if (strcmp(imageName, raw) == 0) return YES;
+    if (resolved[0] && strcmp(imageName, resolved) == 0) return YES;
+    if (strncmp(imageName, "/private", 8) == 0) {
+        const char *stripped = imageName + 8;
+        if (strcmp(stripped, raw) == 0 || (resolved[0] && strcmp(stripped, resolved) == 0)) return YES;
+    }
+    if (strncmp(raw, "/private", 8) == 0) {
+        if (strcmp(imageName, raw + 8) == 0) return YES;
+    }
+    return NO;
+}
+
+- (NSDictionary<NSString *, Class> *)classesInImageAtPath:(NSString *)path {
+    NSMutableDictionary<NSString *, Class> *classes = [NSMutableDictionary dictionary];
+    if (!path) return classes;
+
+    const char *raw = path.fileSystemRepresentation;
+    char resolved[PATH_MAX];
+    if (!realpath(raw, resolved)) resolved[0] = '\0';
+    int count = objc_getClassList(NULL, 0);
+    if (count <= 0) return classes;
+
+    __unsafe_unretained Class *list = (__unsafe_unretained Class *)malloc((size_t)count * sizeof(Class));
+    if (!list) return classes;
+    count = objc_getClassList(list, count);
+    for (int i = 0; i < count; i++) {
+        const char *imageName = class_getImageName(list[i]);
+        if (VTHImagePathMatches(imageName, raw, resolved)) {
+            NSString *name = NSStringFromClass(list[i]);
+            if (name) classes[name] = list[i];
+        }
+    }
+    free(list);
+    return classes;
+}
+
 - (LoadedPlugin *)loadRecord:(PluginRecord *)record late:(BOOL)late {
     if (late) record.flags |= PluginFlagStartedLate;
     if (!record.bundlePath) return nil;
 
-    NSURL *dylibURL = [NSURL fileURLWithPath:[record.bundlePath stringByAppendingPathComponent:PLUGIN_BINARY_FILE]];
-    if (![[NSFileManager defaultManager] fileExistsAtPath:dylibURL.path]) return nil;
-
-    id<Plugin> plugin = nil;
-
-    // only in developer builds right now, should this probably have its own flag? yeah
-    #ifdef DEBUG
-    void *handle = dlopen(dylibURL.path.UTF8String, RTLD_NOW);
-    if (!handle) {
-        NSString *msg = [NSString stringWithUTF8String:dlerror()] ?: @"dlopen failed";
-        ValencedLog(@"startNative: dlopen failed for %@: %@", record.manifest.id, msg);
+    NSURL *dylibURL = [self nativeBinaryURLForRecord:record];
+    if (!dylibURL) return nil;
+    if (![[NSFileManager defaultManager] fileExistsAtPath:dylibURL.path]) {
+        NSString *msg = [NSString stringWithFormat:@"dist.ios.path does not exist: %@", record.manifest.distIos];
+        ValencedLog(@"startNative: %@ for %@", msg, record.manifest.id);
         record.errorInfo = [PluginErrorInfo errorWithCode:PluginErrorLoadFailed message:msg stack:nil];
         return nil;
     }
 
-    void *symbol = dlsym(handle, "ValencedPluginMain");
-    if (!symbol) {
-        ValencedLog(@"startNative: missing ValencedPluginMain symbol in %@", record.manifest.id);
-        record.errorInfo = [PluginErrorInfo errorWithCode:PluginErrorLoadFailed message:@"Missing ValencedPluginMain symbol" stack:nil];
-        dlclose(handle);
-        return nil;
-    }
+    id<Plugin> plugin = nil;
+    BOOL loadedViaShelled = NO;
 
-    id (*factory)(void) = (id (*)(void))symbol;
-    plugin = factory();
-    if (!plugin) {
-        ValencedLog(@"startNative: ValencedPluginMain returned nil for %@", record.manifest.id);
-        record.errorInfo = [PluginErrorInfo errorWithCode:PluginErrorLoadFailed message:@"ValencedPluginMain returned nil" stack:nil];
-        dlclose(handle);
-        return nil;
-    }
-    [_loadedDylibs addObject:record.manifest.id];
-    #endif
+#ifdef VALENCED_FORCE_SHELLED
+    ValencedLog(@"startNative: forcing Shelled runtime for %@", record.manifest.id);
+    void *handle = NULL;
+#else
+    void *handle = dlopen(dylibURL.path.UTF8String, RTLD_NOW);
+#endif
+    if (handle) {
+        void *symbol = dlsym(handle, "ValencedPluginMain");
+        if (!symbol) {
+            ValencedLog(@"startNative: missing ValencedPluginMain symbol in %@", record.manifest.id);
+            record.errorInfo = [PluginErrorInfo errorWithCode:PluginErrorLoadFailed message:@"Missing ValencedPluginMain symbol" stack:nil];
+            dlclose(handle);
+            return nil;
+        }
 
+        id (*factory)(void) = (id (*)(void))symbol;
+        plugin = factory();
+        if (!plugin) {
+            ValencedLog(@"startNative: ValencedPluginMain returned nil for %@", record.manifest.id);
+            record.errorInfo = [PluginErrorInfo errorWithCode:PluginErrorLoadFailed message:@"ValencedPluginMain returned nil" stack:nil];
+            dlclose(handle);
+            return nil;
+        }
+    } else {
+#ifndef VALENCED_FORCE_SHELLED
+        NSString *dlopenError = [NSString stringWithUTF8String:dlerror()] ?: @"dlopen failed";
+#endif
+        ValencedShelledAPI shelled = {0};
+        if (!LoadValencedShelledAPI(&shelled)) {
+#ifdef VALENCED_FORCE_SHELLED
+            ValencedLog(@"startNative: ShelledRuntime unavailable for %@ (forced)", record.manifest.id);
+            record.errorInfo = [PluginErrorInfo errorWithCode:PluginErrorLoadFailed message:@"ShelledRuntime unavailable" stack:nil];
+#else
+            ValencedLog(@"startNative: dlopen failed for %@: %@ (ShelledRuntime unavailable)", record.manifest.id, dlopenError);
+            record.errorInfo = [PluginErrorInfo errorWithCode:PluginErrorLoadFailed message:dlopenError stack:nil];
+#endif
+            return nil;
+        }
+        void *interp = shelled.defaultInterpreter();
+        if (!interp) {
+            ValencedLog(@"startNative: Shelled interpreter unavailable for %@", record.manifest.id);
+            record.errorInfo = [PluginErrorInfo errorWithCode:PluginErrorLoadFailed message:@"Shelled interpreter unavailable" stack:nil];
+            return nil;
+        }
+        loadedViaShelled = YES;
+        uint64_t imageHandle = shelled.dlopen(interp, dylibURL.path.UTF8String, RTLD_NOW);
+        if (imageHandle == 0) {
+            const char *err = shelled.lastError(interp);
+            NSString *msg = (err && err[0]) ? [NSString stringWithUTF8String:err] : @"Shelled dlopen failed";
+            ValencedLog(@"startNative: Shelled dlopen failed for %@: %@", record.manifest.id, msg);
+            record.errorInfo = [PluginErrorInfo errorWithCode:PluginErrorLoadFailed message:msg stack:nil];
+            return nil;
+        }
+        int image = (int)(imageHandle - 1);
+        if (shelled.dlsymExport(interp, image, "ValencedPluginMain") == 0) {
+            ValencedLog(@"startNative: missing ValencedPluginMain symbol in %@ (Shelled)", record.manifest.id);
+            record.errorInfo = [PluginErrorInfo errorWithCode:PluginErrorLoadFailed message:@"Missing ValencedPluginMain symbol" stack:nil];
+            if (shelled.dlclose) shelled.dlclose(interp, imageHandle);
+            return nil;
+        }
+        uint64_t out = 0;
+        if (shelled.callExport(interp, image, "ValencedPluginMain", NULL, 0, &out) != 0) {
+            const char *err = shelled.lastError(interp);
+            NSString *msg = (err && err[0]) ? [NSString stringWithUTF8String:err] : @"ValencedPluginMain failed";
+            ValencedLog(@"startNative: Shelled ValencedPluginMain failed for %@: %@", record.manifest.id, msg);
+            record.errorInfo = [PluginErrorInfo errorWithCode:PluginErrorLoadFailed message:msg stack:nil];
+            if (shelled.dlclose) shelled.dlclose(interp, imageHandle);
+            return nil;
+        }
+        plugin = (__bridge id<Plugin>)(void *)(uintptr_t)out;
+        if (!plugin) {
+            ValencedLog(@"startNative: ValencedPluginMain returned nil for %@ (Shelled)", record.manifest.id);
+            record.errorInfo = [PluginErrorInfo errorWithCode:PluginErrorLoadFailed message:@"ValencedPluginMain returned nil" stack:nil];
+            if (shelled.dlclose) shelled.dlclose(interp, imageHandle);
+            return nil;
+        }
+    }
     if (!plugin) {
         ValencedLog(@"Ignoring native binary for %@: native plugins are debug-only", record.manifest.id);
         return nil;
     }
+    [_loadedDylibs addObject:record.manifest.id];
+
+    NSDictionary<NSString *, Class> *ownClasses = loadedViaShelled
+        ? @{}
+        : [self classesInImageAtPath:dylibURL.path];
+    for (NSString *otherId in _pluginClasses) {
+        for (NSString *name in ownClasses) {
+            if (_pluginClasses[otherId][name]) {
+                ValencedLog(@"Class name collision: '%@' is defined by both %@ and %@; prefix your classes with a plugin-unique prefix", name, otherId, record.manifest.id);
+            }
+        }
+    }
+    _pluginClasses[record.manifest.id] = ownClasses;
+
+    NSMutableArray<NSString *> *chain = [NSMutableArray array];
+    NSMutableDictionary<NSString *, NSDictionary<NSString *, Class> *> *depClasses = [NSMutableDictionary dictionary];
+    for (NSString *depId in record.manifest.dependencies) {
+        if ([record.unsatisfiedOptionalDependencies containsObject:depId]) continue;
+        if (!_records[depId] || _failureRecords[depId]) continue;
+        [chain addObject:depId];
+        NSDictionary<NSString *, Class> *classes = _pluginClasses[depId];
+        if (classes) depClasses[depId] = classes;
+    }
 
     PluginScope *scope = [[PluginScope alloc] initWithManifest:record.manifest];
+    [scope setPluginDir:record.bundlePath];
     [scope setStorageDir:[self storageDirectoryForPlugin:record.manifest.id].path];
     [scope setEnabled:(record.flags & PluginFlagEnabled) != 0];
     [scope setStartedLate:(record.flags & PluginFlagStartedLate) != 0];
+    [scope setDependencies:chain];
+    [scope setDependencyClasses:depClasses];
 
     LoadedPlugin *entry = [[LoadedPlugin alloc] init];
     entry.plugin = plugin;
@@ -1000,6 +1163,7 @@ NSString *PluginErrorCodeString(PluginErrorCode code) {
     entry = _loaded[pluginId];
     if (!entry) return;
     [_loaded removeObjectForKey:pluginId];
+    [_pluginClasses removeObjectForKey:pluginId];
     if (entry.started) {
         @try {
             [entry.plugin stop:entry.scope];
@@ -1119,10 +1283,18 @@ NSString *PluginErrorCodeString(PluginErrorCode code) {
         ValencedLog(@"startNative: %@ is JS-only (no bundle path); JS handles it", pluginId);
         return YES;
     }
-    NSURL *dylibURL = [NSURL fileURLWithPath:[record.bundlePath stringByAppendingPathComponent:PLUGIN_BINARY_FILE]];
-    if (![[NSFileManager defaultManager] fileExistsAtPath:dylibURL.path]) {
-        ValencedLog(@"startNative: %@ is JS-only (no dylib); JS handles it", pluginId);
+    NSURL *dylibURL = [self nativeBinaryURLForRecord:record];
+    if (!dylibURL) {
+        if (record.errorInfo) {
+            ValencedLog(@"startNative: %@ has no usable native binary: %@", pluginId, record.errorInfo.message);
+            return NO;
+        }
+        ValencedLog(@"startNative: %@ is JS-only (no dist.ios); JS handles it", pluginId);
         return YES;
+    }
+    if (![[NSFileManager defaultManager] fileExistsAtPath:dylibURL.path]) {
+        ValencedLog(@"startNative: dist.ios.path does not exist for %@: %@", pluginId, record.manifest.distIos);
+        return NO;
     }
     ValencedLog(@"startNative: loading dylib for %@", pluginId);
     LoadedPlugin *loaded = [self loadRecord:record late:YES];
@@ -1256,32 +1428,31 @@ NSString *PluginErrorCodeString(PluginErrorCode code) {
 }
 
 - (void)presentFilePickerForInstall {
-    Class pickerClass = NSClassFromString(@"UIDocumentPickerViewController");
-    if (!pickerClass) return;
+    dispatch_async(dispatch_get_main_queue(), ^{
+        UIDocumentPickerViewController *picker =
+            [[UIDocumentPickerViewController alloc] initForOpeningContentTypes:@[[UTType typeWithIdentifier:@"public.zip-archive"]]
+                                                                     asCopy:YES];
 
-    SEL sel = @selector(initWithDocumentTypes:inMode:);
-    if (![pickerClass respondsToSelector:sel]) return;
-    id picker = ((id (*)(Class, SEL, NSArray *, NSInteger))objc_msgSend)(pickerClass, sel, @[@"public.zip-archive", @"public.zip"], 0);
-    if (!picker) return;
+        UIViewController *root = nil;
+        for (UIWindow *window in [UIApplication sharedApplication].windows) {
+            if (window.isKeyWindow) { root = window.rootViewController; break; }
+        }
+        while (root.presentedViewController) root = root.presentedViewController;
+        if (!root) return;
 
-    UIViewController *root = [UIApplication sharedApplication].windows.firstObject.rootViewController;
-    if (!root) return;
+        PluginFilePickerDelegate *delegate = [[PluginFilePickerDelegate alloc] initWithLoader:self];
+        picker.delegate = delegate;
 
-    id delegate = [[PluginFilePickerDelegate alloc] initWithLoader:self];
-    SEL setDelegate = @selector(setDelegate:);
-    ((void (*)(id, SEL, id))objc_msgSend)(picker, setDelegate, delegate);
+        static char kPickerDelegateKey;
+        objc_setAssociatedObject(picker, &kPickerDelegateKey, delegate, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
 
-    static char kPickerDelegateKey;
-    objc_setAssociatedObject(picker, &kPickerDelegateKey, delegate, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        if (picker.popoverPresentationController) {
+            picker.popoverPresentationController.sourceView = root.view;
+            picker.popoverPresentationController.sourceRect = root.view.bounds;
+        }
 
-    id popover = ((id (*)(id, SEL))objc_msgSend)(picker, @selector(popoverPresentationController));
-    if (popover) {
-        ((void (*)(id, SEL, id))objc_msgSend)(popover, @selector(setSourceView:), root.view);
-        ((void (*)(id, SEL, CGRect))objc_msgSend)(popover, @selector(setSourceRect:), root.view.bounds);
-    }
-
-    SEL present = @selector(presentViewController:animated:completion:);
-    ((void (*)(id, SEL, id, BOOL, void *))objc_msgSend)(root, present, picker, YES, NULL);
+        [root presentViewController:picker animated:YES completion:nil];
+    });
 }
 
 @end
@@ -1366,7 +1537,8 @@ static NSMutableDictionary<NSString *, PluginRecord *> *pendingInstalls(void) {
     if (!url) return;
 
     BOOL secured = [url startAccessingSecurityScopedResource];
-    NSString *copyPath = [NSTemporaryDirectory() stringByAppendingPathComponent:[NSString stringWithFormat:@"plugin-import-%@.%@", [[NSUUID UUID] UUIDString], url.pathExtension ?: @"zip"]];
+    NSString *ext = url.pathExtension.length > 0 ? url.pathExtension : @"zip";
+    NSString *copyPath = [NSTemporaryDirectory() stringByAppendingPathComponent:[NSString stringWithFormat:@"plugin-import-%@.%@", [[NSUUID UUID] UUIDString], ext]];
     NSError *copyError = nil;
     [[NSFileManager defaultManager] copyItemAtPath:url.path toPath:copyPath error:&copyError];
     if (secured) [url stopAccessingSecurityScopedResource];

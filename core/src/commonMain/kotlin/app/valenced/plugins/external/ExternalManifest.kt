@@ -59,12 +59,19 @@ data class ExternalDependency(
 data class ExternalDist(
     val script: String? = null,
     val android: ExternalAndroidDist? = null,
+    val ios: ExternalIosDist? = null,
 )
 
 @Serializable
 data class ExternalAndroidDist(
     val path: String,
     @SerialName("class") val className: String,
+)
+
+@Serializable
+data class ExternalIosDist(
+    /** Path to the plugin dylib, relative to the plugin folder. The file exports `ValencedPluginMain`. */
+    val path: String,
 )
 
 /** Longest accepted `data:` icon value. */

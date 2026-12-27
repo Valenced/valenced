@@ -14,7 +14,7 @@ export default function PluginInstallFailedAlert({
         <AlertModal
             title="Plugin install failed"
             content={
-                <Text variant="text-md/medium" color="text-feedback-critical">
+                <Text variant="body-md/medium" color="text-feedback-critical">
                     {error.message}
                 </Text>
             }

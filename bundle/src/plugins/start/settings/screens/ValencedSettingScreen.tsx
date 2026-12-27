@@ -102,7 +102,7 @@ function DonateCard() {
                             >
                                 Support Valenced
                             </Text>
-                            <Text variant="text-md/medium">
+                            <Text variant="body-md/medium">
                                 You can support the development of Valenced by
                                 donating or contributing!
                             </Text>

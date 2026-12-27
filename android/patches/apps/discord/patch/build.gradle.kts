@@ -5,4 +5,15 @@ val lspatch =
         output = layout.buildDirectory.file("lspatch/lspatch.jar")
     }
 
-dependencies { implementation(files(lspatch)) }
+// Reseam bundles only dependencies that resolve to a component, which a bare files() doesn't.
+val lspatchElements = configurations.consumable("lspatchElements")
+
+artifacts { add(lspatchElements.name, lspatch) }
+
+dependencies {
+    implementation(project(path = path, configuration = lspatchElements.name))
+    // LSPatch refers to these annotations without shipping them, which R8 rejects.
+    compileOnly("com.google.auto.value:auto-value-annotations:1.11.1")
+}
+
+reseamStrings { objectName = "app.valenced.patches.discord.DiscordPatchStrings" }

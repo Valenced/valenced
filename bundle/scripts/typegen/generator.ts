@@ -182,7 +182,11 @@ export async function emitDeclarations(
         ],
     })
 
-    await bundle.write({ dir: Paths.output })
+    await bundle.write({
+        dir: Paths.output,
+        // Shared chunk keeping internal exports out of entries, `.d` suffix required for declaration output
+        codeSplitting: { groups: [{ name: 'shared.d' }] },
+    })
 
     return defaultExports
 }

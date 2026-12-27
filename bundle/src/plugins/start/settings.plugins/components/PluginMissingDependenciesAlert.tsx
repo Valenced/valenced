@@ -19,7 +19,7 @@ export default function PluginMissingDependenciesAlert({
             content={
                 <Text color="text-default">
                     Plugin{' '}
-                    <Text variant="text-md/semibold" color="text-default">
+                    <Text variant="body-md/semibold" color="text-default">
                         {plugin.manifest.name}
                     </Text>{' '}
                     requires plugins that are not installed. Install them from

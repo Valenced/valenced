@@ -19,16 +19,16 @@ const depsFilters: Record<string, Filter> = {}
 /**
  * Builds a dependency filter for an icon component.
  *
- * **349205+**:
+ * **357017+**:
+ * `[React, (ReactNative), ReactJsxRuntime, Tokens, BaseIconImage, ...Assets, ImportTracker]`
+ *
+ * **Assets are sorted by module ID, after `BaseIconImage`.**
+ *
+ * **349205 - 352206**:
  * `[_objectWithoutProperties, React, (ReactNative), ReactJsxRuntime, ReactCompiler, c, Tokens, Asset, BaseIconImage, (...Assets), ImportTracker]`
  *
- * **Assets are sorted by module ID, with `BaseIconImage` after the first one.**
- *
- * **Before**:
- * `[React, (ReactNative), ReactJsxRuntime, Tokens, (BaseIconImage), (...Assets), ImportTracker]`
- *
  * `ReactNative` is only present on components with multiple assets, and it sits right after `React`,
- * so everything from `ReactJsxRuntime` onwards is at a fixed distance from the end on both shapes.
+ * so everything from `Tokens` onwards is at a fixed distance from the end.
  *
  * @param names The component name, then the asset names if the component has multiple assets.
  * @returns The filter, or `undefined` if any of the assets aren't registered yet.
@@ -50,15 +50,12 @@ function depsFilterFor(names: string[]) {
         mids.push(mid)
     }
 
-    const [firstMid, ...restMids] = [...mids].sort((a, b) => a - b)
-
     return (depsFilters[key] = withDependencies(
         last([
             TokensModuleId,
-            firstMid,
             // BaseIconImage
             null,
-            ...restMids,
+            ...mids.sort((a, b) => a - b),
             ImportTrackerModuleId,
         ]),
     ))

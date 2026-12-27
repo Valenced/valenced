@@ -57,6 +57,8 @@ abstract class DenoTask @Inject constructor(private val exec: ExecOperations) : 
         private val PASSTHROUGH_ENV = setOf(
             "PATH", "HOME", "USERPROFILE", "APPDATA", "LOCALAPPDATA", "SystemRoot",
             "XDG_CACHE_HOME", "DENO_DIR", "TMPDIR", "TEMP", "TMP",
+            // SWC unpacks its native addon into a cache, and rejects paths with symlinks.
+            "SWC_NATIVE_BINDING_CACHE",
         )
     }
 }

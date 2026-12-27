@@ -5,8 +5,8 @@ plugins {
     `maven-publish`
 }
 
-val appleTargets = findProperty("valenced.appleTargets")?.toString() == "true" ||
-    System.getProperty("os.name").equals("Mac OS X", ignoreCase = true)
+val isMacHost = System.getProperty("os.name").equals("Mac OS X", ignoreCase = true)
+val appleTargets = findProperty("valenced.appleTargets")?.toString() == "true" || isMacHost
 
 kotlin {
     jvmToolchain(libs.versions.javaVersion.get().toInt())
@@ -29,6 +29,12 @@ kotlin {
         iosArm64.binaries.framework {
             baseName = "ValencedCore"
             isStatic = true
+        }
+        // The framework does not export the @CName functions the tweak calls.
+        if (isMacHost) {
+            iosArm64.binaries {
+                staticLib(listOf(DEBUG)) { baseName = "ValencedCore" }
+            }
         }
     }
 
@@ -73,7 +79,6 @@ kotlin.sourceSets.commonMain {
 }
 
 // more cursed iOS on Linux
-val isMacHost = System.getProperty("os.name").equals("Mac OS X", ignoreCase = true)
 if (appleTargets && !isMacHost) {
     val konanVersion = libs.versions.kotlin.get()
 
