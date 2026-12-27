@@ -12,7 +12,7 @@
     "react-native-gesture-handler": "2.29.0",
     "react-native-reanimated": "4.6.0",
     "react-native-safe-area-context": "^5.10.0",
-    "rolldown-plugin-dts": "^0.28.8",
+    "rolldown-plugin-dts": "^0.31.3",
     "@react-navigation/core": "^7.22.1",
     "@react-navigation/native": "^7.4.1",
     "@react-navigation/stack": "^7.11.2",
