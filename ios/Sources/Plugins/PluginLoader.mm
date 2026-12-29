@@ -339,6 +339,9 @@ NSString *PluginErrorCodeString(PluginErrorCode code) {
 @property (nonatomic, strong) id<Plugin> plugin;
 @property (nonatomic, strong) PluginScope *scope;
 @property (nonatomic, assign) BOOL started;
+@property (nonatomic, assign) void *dlopenHandle;
+@property (nonatomic, assign) void *shelledInterpreter;
+@property (nonatomic, assign) uint64_t shelledImageHandle;
 @end
 
 @implementation LoadedPlugin
@@ -934,6 +937,8 @@ static BOOL VTHImagePathMatches(const char *imageName, const char *raw, const ch
 
     id<Plugin> plugin = nil;
     BOOL loadedViaShelled = NO;
+    void *shelledInterpreter = NULL;
+    uint64_t shelledImageHandle = 0;
 
 #ifdef VALENCED_FORCE_SHELLED
     ValencedLog(@"startNative: forcing Shelled runtime for %@", record.manifest.id);
@@ -1011,6 +1016,8 @@ static BOOL VTHImagePathMatches(const char *imageName, const char *raw, const ch
             if (shelled.dlclose) shelled.dlclose(interp, imageHandle);
             return nil;
         }
+        shelledInterpreter = interp;
+        shelledImageHandle = imageHandle;
     }
     if (!plugin) {
         ValencedLog(@"Ignoring native binary for %@: native plugins are debug-only", record.manifest.id);
@@ -1052,6 +1059,9 @@ static BOOL VTHImagePathMatches(const char *imageName, const char *raw, const ch
     entry.plugin = plugin;
     entry.scope = scope;
     entry.started = YES;
+    entry.dlopenHandle = handle;
+    entry.shelledInterpreter = shelledInterpreter;
+    entry.shelledImageHandle = shelledImageHandle;
     _loaded[record.manifest.id] = entry;
 
     @try {
@@ -1143,6 +1153,41 @@ static BOOL VTHImagePathMatches(const char *imageName, const char *raw, const ch
     [self stopNativePlugin:pluginId];
 }
 
+- (void)unloadNativeImageForPlugin:(NSString *)pluginId entry:(LoadedPlugin *)entry {
+    if (entry.dlopenHandle) {
+        void *handle = entry.dlopenHandle;
+        entry.dlopenHandle = NULL;
+        if (dlclose(handle) != 0) {
+            const char *error = dlerror();
+            ValencedLog(@"Failed to unload dylib for %@: %@", pluginId,
+                        error ? [NSString stringWithUTF8String:error] : @"unknown error");
+            return;
+        }
+        ValencedLog(@"Unloaded dylib for %@", pluginId);
+        return;
+    }
+
+    if (entry.shelledImageHandle == 0) return;
+
+    void *interp = entry.shelledInterpreter;
+    uint64_t imageHandle = entry.shelledImageHandle;
+    entry.shelledInterpreter = NULL;
+    entry.shelledImageHandle = 0;
+
+    ValencedShelledAPI shelled = {0};
+    if (!LoadValencedShelledAPI(&shelled) || !shelled.dlclose) {
+        ValencedLog(@"Failed to unload Shelled dylib for %@: ShelledRuntime unavailable", pluginId);
+        return;
+    }
+    if (shelled.dlclose(interp, imageHandle) != 0) {
+        const char *error = shelled.lastError(interp);
+        ValencedLog(@"Failed to unload Shelled dylib for %@: %@", pluginId,
+                    (error && error[0]) ? [NSString stringWithUTF8String:error] : @"unknown error");
+        return;
+    }
+    ValencedLog(@"Unloaded Shelled dylib for %@", pluginId);
+}
+
 - (void)stopNativePlugin:(NSString *)pluginId {
     LoadedPlugin *entry = _loaded[pluginId];
     if (!entry) return;
@@ -1172,6 +1217,10 @@ static BOOL VTHImagePathMatches(const char *imageName, const char *raw, const ch
         }
     }
     entry.started = NO;
+    entry.plugin = nil;
+    entry.scope = nil;
+    [_loadedDylibs removeObject:pluginId];
+    [self unloadNativeImageForPlugin:pluginId entry:entry];
 }
 
 - (void)addPluginFlags:(PluginFlag)flags forPlugin:(NSString *)pluginId {
