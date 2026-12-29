@@ -13,7 +13,7 @@ pluginManagement {
 
 plugins {
     // Reseam engine version, keep in sync with Valenced/valenced-manager gradle/libs.versions.toml.
-    id("app.reseam.workspace") version "1.7.0"
+    id("app.reseam.workspace") version "1.8.2"
 }
 
 rootProject.name = "patches"
