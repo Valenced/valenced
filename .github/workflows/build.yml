@@ -33,6 +33,7 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v7
         with:
+          submodules: true
           persist-credentials: false
 
       - name: Setup JDK
@@ -76,6 +77,27 @@ jobs:
             echo "::notice::No keystore available, release APK will be unsigned."
           fi
 
+      - name: Resolve Theos revision
+        id: theos
+        run: |
+          echo "revision=$(git ls-remote https://github.com/theos/theos HEAD | cut -f 1)-$(git ls-remote https://github.com/theos/sdks HEAD | cut -f 1)" >> "$GITHUB_OUTPUT"
+
+      - name: Cache Theos
+        uses: actions/cache@v6
+        with:
+          path: ${{ github.workspace }}/theos
+          key: ${{ runner.os }}-${{ steps.theos.outputs.revision }}
+
+      - name: Install Theos
+        uses: Randomblock1/theos-action@v1
+
+      - name: Cache Kotlin/Native
+        uses: actions/cache@v6
+        with:
+          path: ~/.konan
+          key: ${{ runner.os }}-konan-${{ hashFiles('gradle/libs.versions.toml') }}
+          restore-keys: ${{ runner.os }}-konan-
+
       - name: Build and test
         env:
           KEYSTORE_FILE: ${{ steps.keystore.outputs.file }}
@@ -90,6 +112,9 @@ jobs:
           :bundle:testBundle
           :android:api:publishToMavenLocal
           :android-patches:bundle
+
+      - name: Build tweak
+        run: ./gradlew :ios:packageTweak
 
       - name: Upload test reports
         if: failure()
@@ -119,53 +144,6 @@ jobs:
           name: patches
           path: android/patches/build/reseam/valenced.reseam
           if-no-files-found: error
-
-  build-tweak:
-    name: Build tweak
-    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository
-    runs-on: ubuntu-latest
-    timeout-minutes: 60
-    steps:
-      - name: Checkout code
-        uses: actions/checkout@v7
-        with:
-          submodules: true
-
-      - name: Resolve Theos revision
-        id: theos
-        run: |
-          echo "revision=$(git ls-remote https://github.com/theos/theos HEAD | cut -f 1)-$(git ls-remote https://github.com/theos/sdks HEAD | cut -f 1)" >> "$GITHUB_OUTPUT"
-
-      - name: Cache Theos
-        uses: actions/cache@v6
-        with:
-          path: ${{ github.workspace }}/theos
-          key: ${{ runner.os }}-${{ steps.theos.outputs.revision }}
-
-      - name: Install Theos
-        uses: Randomblock1/theos-action@v1
-
-      - name: Setup Java
-        uses: actions/setup-java@v6
-        with:
-          distribution: temurin
-          java-version: ${{ env.JAVA_VERSION }}
-          cache: gradle
-
-      - name: Cache Kotlin/Native
-        uses: actions/cache@v6
-        with:
-          path: ~/.konan
-          key: ${{ runner.os }}-konan-${{ hashFiles('gradle/libs.versions.toml') }}
-          restore-keys: ${{ runner.os }}-konan-
-
-      - name: Setup Deno
-        uses: denoland/setup-deno@v2
-        with:
-          deno-version-file: bundle/.dvmrc
-
-      - name: Build tweak
-        run: ./gradlew :ios:packageTweak
 
       - name: Upload deb
         uses: actions/upload-artifact@v7
