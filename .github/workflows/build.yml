@@ -112,9 +112,7 @@ jobs:
           :bundle:testBundle
           :android:api:publishToMavenLocal
           :android-patches:bundle
-
-      - name: Build tweak
-        run: ./gradlew :ios:packageTweak
+          :ios:packageTweak
 
       - name: Upload test reports
         if: failure()
