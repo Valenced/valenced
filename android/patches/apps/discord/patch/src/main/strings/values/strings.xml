@@ -13,7 +13,13 @@
     <string name="package_name_option_description">The package name to install Discord under.</string>
 
     <string name="valenced_icon">Valenced icon</string>
-    <string name="valenced_icon_description">Puts Discord\'s launcher icon on Valenced\'s cyan.</string>
+    <string name="valenced_icon_description">Recolors Discord\'s launcher icon or replaces it with your own image.</string>
+    <string name="icon_option_title">Custom icon</string>
+    <string name="icon_option_description">The image to use as the launcher icon.</string>
+    <string name="background_option_title">Background color</string>
+    <string name="background_option_description">The color behind Discord\'s logo, such as #37EBFF.</string>
+    <string name="foreground_option_title">Logo color</string>
+    <string name="foreground_option_description">The color of Discord\'s logo, such as #000000.</string>
 
     <string name="valenced">Valenced</string>
     <string name="valenced_description">Loads Valenced and its plugins into Discord.</string>
