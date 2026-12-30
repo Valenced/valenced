@@ -128,11 +128,11 @@ function defaultRepoRestoreService(
     settings: Storage,
     storage: JsonStorage<Storage>,
 ) {
-    if (!settings.defaultRepoRestored) addDefaultRepoIfNeeded()
+    if (!settings.defaultRepoRestored) addDefaultRepoIfNeeded(true)
     storage.subscribe((update, mode) => {
         // If user cleared storage, restore the default repo if needed
         if (mode === JsonStorageUpdateMode.Load && !update.defaultRepoRestored)
-            addDefaultRepoIfNeeded()
+            addDefaultRepoIfNeeded(true)
     })
 }
 

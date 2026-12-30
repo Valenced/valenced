@@ -4,7 +4,10 @@ import {
     PluginErrorCodes,
     registerInternalPlugin,
 } from '@valenced/plugins/_'
-import { updatePlugins } from '@valenced/plugins/_/repositories'
+import {
+    refreshAllRepos,
+    updatePlugins,
+} from '@valenced/plugins/_/repositories'
 import { sleep } from '@valenced/utils/promise'
 import apiManifest from '../../preinit/api.themes/manifest.json'
 import { messageOf } from '../settings.plugins/utils/strings'
@@ -15,18 +18,24 @@ const BaseRetryDelay = 1000
 
 // with exponential backoff
 async function updatePluginsWithRetries(ids: string[]) {
+    await refreshAllRepos().catch(() => {})
+
     let result = await updatePlugins(ids)
 
     for (let attempt = 1; attempt < MaxAttempts; attempt++) {
-        // Other codes are not transient
-        const retryable = result.errors.filter(
-            ({ error }) =>
-                isPluginSystemErrorPayload(error) &&
-                error.code === PluginErrorCodes.InstallFailed,
-        )
+        const retryable = result.errors.filter(({ error }) => {
+            if (!isPluginSystemErrorPayload(error)) return true
+            const code = error.code
+            return (
+                code !== PluginErrorCodes.InvalidArgument &&
+                code !== PluginErrorCodes.NotAllowed &&
+                code !== PluginErrorCodes.NotFound
+            )
+        })
         if (!retryable.length) break
 
         await sleep(BaseRetryDelay * 2 ** (attempt - 1))
+        await refreshAllRepos().catch(() => {})
 
         const retry = await updatePlugins(retryable.map(e => e.id))
         result = {
