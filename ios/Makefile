@@ -25,13 +25,10 @@ ValencedTweak_CFLAGS += -DVALENCED_FORCE_SHELLED
 ValencedTweak_CCFLAGS += -DVALENCED_FORCE_SHELLED
 endif
 
-ifneq ($(VALENCED_CORE_LIB),)
 ValencedTweak_LDFLAGS += -Wl,-force_load,$(VALENCED_CORE_LIB)
-else
-ValencedTweak_FRAMEWORKS += ValencedCore
-ValencedTweak_CFLAGS += -F$(VALENCED_CORE_FW)
-ValencedTweak_CCFLAGS += -F$(VALENCED_CORE_FW)
-ValencedTweak_LDFLAGS += -F$(VALENCED_CORE_FW) -Wl,-force_load,$(VALENCED_CORE_FW)/ValencedCore
+ifeq ($(shell uname -s),Darwin)
+# Drop unused Kotlin/Native bindings to SDK symbols the tweak doesn't link.
+ValencedTweak_LDFLAGS += -Wl,-dead_strip
 endif
 
 ifneq ($(VALENCED_BUNDLE_DIR),)

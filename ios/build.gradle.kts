@@ -7,9 +7,6 @@ val isMacHost = System.getProperty("os.name").equals("Mac OS X", ignoreCase = tr
 val theosDir = providers.environmentVariable("THEOS")
     .orElse(providers.systemProperty("user.home").map { "$it/theos" })
 
-val coreFrameworkDir = rootProject.layout.projectDirectory
-    .dir("core/build/bin/iosArm64/debugFramework/ValencedCore.framework")
-
 val coreStaticLib = rootProject.layout.projectDirectory
     .file("core/build/bin/iosArm64/debugStatic/libValencedCore.a")
 
@@ -37,13 +34,8 @@ val packageTweak = tasks.register<Exec>("packageTweak") {
         environment("VALENCED_BUNDLE_DIR", bundleDir.singleFile.absolutePath)
         if (forceShelled.get()) environment("VALENCED_FORCE_SHELLED", "1")
     }
-    if (isMacHost) {
-        dependsOn(":core:linkDebugFrameworkIosArm64")
-        environment("VALENCED_CORE_FW", coreFrameworkDir.asFile.absolutePath)
-    } else {
-        dependsOn(":core:linkValencedCoreStaticIosArm64")
-        environment("VALENCED_CORE_LIB", coreStaticLib.asFile.absolutePath)
-    }
+    dependsOn(if (isMacHost) ":core:linkDebugStaticIosArm64" else ":core:linkValencedCoreStaticIosArm64")
+    environment("VALENCED_CORE_LIB", coreStaticLib.asFile.absolutePath)
 
     onlyIf("Theos is installed ($theosDir)") { file(theosDir.get()).isDirectory }
 }
